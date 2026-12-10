@@ -34,6 +34,7 @@ import type { ThemeSet } from "./HomeSections"
 import { PosterCard } from "./Poster"
 import { WorkRowBig } from "./WorkRowBig"
 import { EmptyState, SectionLabel } from "./parts"
+import { UpdateBanner } from "./UpdateBanner"
 import { WikiShelf } from "./WikiPages"
 
 const PAGE_SIZE = 20
@@ -185,6 +186,8 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
             完成
           </Text>
         </HStack>
+
+        <UpdateBanner />
 
         <HStack
           spacing={8}

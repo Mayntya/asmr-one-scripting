@@ -22,6 +22,8 @@ import { StoragePage } from "./StoragePage"
 import { LoginPage } from "./LoginPage"
 import { AppearanceSheet } from "./AppearancePage"
 import { currentAccent, themeMode } from "../lib/theme"
+import { checkUpdate, openReleasePage, openUpdate } from "../lib/update"
+import { useUpdate } from "./UpdateBanner"
 function useVersion() {
   const [v, setV] = useState(0)
   useEffect(() => {
@@ -47,6 +49,7 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
   const size = library.rawSize
   const [user, setUser] = useState<string | null>(authUser())
   useEffect(() => onAuthChange(() => setUser(authUser())), [])
+  const up = useUpdate()
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
@@ -137,10 +140,43 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
             />
           </ListCard>
 
+          <GroupLabel text="关于" />
+          <ListCard>
+            <ListRow
+              icon="arrow.down.circle"
+              title="检查更新"
+              detail={
+                up.checking
+                  ? "正在检查…"
+                  : up.fresh && up.latest != null
+                  ? `点一下更新到 v${up.latest.version}`
+                  : up.error != null
+                  ? `上次检查失败：${up.error}`
+                  : up.latest != null
+                  ? "已经是最新版本"
+                  : `当前版本 v${up.current}`
+              }
+              value={up.fresh && up.latest != null ? `v${up.latest.version}` : undefined}
+              chevron
+              onTap={async () => {
+                const rel = await checkUpdate(true)
+                if (rel != null) openUpdate()
+              }}
+            />
+            <ListRow
+              icon="safari"
+              title="打开发布页"
+              detail="GitHub · 更新日志与历史版本"
+              chevron
+              last
+              onTap={() => openReleasePage()}
+            />
+          </ListCard>
+
           <HStack spacing={0} padding={{ horizontal: 4, top: 10 }} frame={{ maxWidth: Infinity }}>
             <VStack alignment="leading" spacing={3}>
               <Text font="caption2" foregroundStyle={T.faint}>
-                ASMR One
+                {`ASMR One v${up.current}`}
               </Text>
               <Text font="caption2" foregroundStyle={T.faint}>
                 音频与封面均在线播放，不占本机空间。

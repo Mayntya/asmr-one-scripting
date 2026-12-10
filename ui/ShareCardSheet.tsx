@@ -140,13 +140,12 @@ export function ShareCardSheet({ work }: { work: Work }) {
         <HStack spacing={10} padding={{ horizontal: 16, bottom: 12 }} frame={{ maxWidth: Infinity }}>
           <Pill
             label="保存图片"
-            primary
             bg={T.accent}
             text={T.onAccent}
             disabled={busy}
             onTap={save}
           />
-          <Pill label="分享" primary={false} bg={T.rowBg} text={T.text} disabled={busy} onTap={share} />
+          <Pill label="分享" bg={T.rowBg} text={T.text} disabled={busy} onTap={share} />
         </HStack>
       </VStack>
     </NavigationStack>
@@ -155,14 +154,12 @@ export function ShareCardSheet({ work }: { work: Work }) {
 
 function Pill({
   label,
-  primary,
   bg,
   text,
   disabled,
   onTap,
 }: {
   label: string
-  primary: boolean
   bg: Color
   text: Color
   disabled: boolean
@@ -174,7 +171,7 @@ function Pill({
       contentShape="rect"
       onTapGesture={disabled ? undefined : onTap}
     >
-      <Rectangle fill={bg} clipShape="capsule" opacity={primary ? 1 : 1} />
+      <Rectangle fill={bg} clipShape="capsule" />
       <Text
         font="headline"
         fontWeight="semibold"

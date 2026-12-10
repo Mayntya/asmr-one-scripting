@@ -20,10 +20,6 @@ export function apiHost(): string {
   return API_HOSTS[hostIdx]
 }
 
-export function apiHostIndex(): number {
-  return hostIdx
-}
-
 let hostListeners: (() => void)[] = []
 
 export function setApiHostIndex(i: number) {
@@ -86,10 +82,6 @@ try {
 } catch {}
 
 let authListeners: (() => void)[] = []
-
-export function authToken(): string | null {
-  return token
-}
 
 export function authUser(): string | null {
   return userName

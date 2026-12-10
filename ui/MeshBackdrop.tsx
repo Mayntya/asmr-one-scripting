@@ -1,4 +1,4 @@
-import { Rectangle, VStack, ZStack } from "scripting"
+import { Rectangle, ZStack } from "scripting"
 import type { Mesh } from "../lib/artwork"
 import { deepBase } from "../lib/artwork"
 
@@ -49,14 +49,5 @@ export function MeshBackdrop({ mesh, dim = 0.12 }: { mesh: Mesh; dim?: number })
         }}
       />
     </ZStack>
-  )
-}
-
-/** 预览用：不需要网络的固定网格。 */
-export function MeshBackdropDemo({ mesh }: { mesh: Mesh }) {
-  return (
-    <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-      <MeshBackdrop mesh={mesh} />
-    </VStack>
   )
 }

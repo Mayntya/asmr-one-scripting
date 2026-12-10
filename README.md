@@ -8,7 +8,7 @@ asmr.one 的 iOS 客户端，用 [Scripting](https://scripting.fun) 写的纯 Ty
 
 **https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMayntya%2Fasmr-one-scripting%2Freleases%2Flatest%2Fdownload%2FASMR-One.scripting%22%5D**
 
-App 自己把包拉下来装好。这条链接永久有效，以后更新也是它。
+App 自己把包拉下来装好。这条链接永久有效，以后更新也是它。装过之后 App 启动时会自己比对版本，有新版本在浏览页顶上挂一条提示，点一下就走同一个导入流程。
 
 手动的话下 [ASMR-One.scripting](https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting) 用 Scripting 打开，或者把仓库整个文件夹丢进 `iCloud Drive/Scripting/scripts/ASMR One/`。
 
@@ -41,6 +41,7 @@ App 自己把包拉下来装好。这条链接永久有效，以后更新也是�
 
 - 先挑再下 —— 同一部作品里 mp3 / wav 是同一个音声的不同版本，只下你要的那条
 - 队列最多同时跑 **3 个**，其余自动排队，全部下完自己收工
+- 队列会落盘：正在下的时候把 App 杀了、系统回收了，下次进来接着下
 - 进度环实时走，破折号不再卡在 0%
 - 下载的东西按**作品**归类：存储页先列作品名，点进去才看得到逐条音轨
 - 删一条、删一部、清空全部，都行
@@ -76,6 +77,10 @@ App 自己把包拉下来装好。这条链接永久有效，以后更新也是�
 
 作品页一键出图，存相册或者直接发出去。
 
+### 🔄 更新
+
+启动时悄悄对一次版本（6 小时内不重复问），有新版本就在浏览页顶上挂一条，点「更新」直接走 Scripting 的导入流程；不想要就点 ✕。「我的 → 检查更新」也能手动来一次。
+
 ---
 
 ## 🔧 代码
@@ -92,10 +97,13 @@ lib/theme.ts      调色板、明暗模式、色调
 lib/artwork.ts    封面缓存
 lib/wiki.ts       J-ASMR Wiki 专题
 lib/lrc.ts        字幕解析
+lib/update.ts     版本比对与跳转导入
 ui/               页面，一个文件一屏
 ```
 
 接口只连 asmr.one 和它的几个镜像，没有第二个数据源。本机数据两个地方：`Documents/asmr-library.json`（收藏、历史、统计）和 App Group 里的 `asmr-offline/`（离线音频）。删掉只丢记录和缓存，不影响账号。
+
+自检更新只请求仓库 release 上的 `version.json`（走 `releases/latest` 别名），不上报任何东西；不想要就点提示条右边的 ✕，那个版本就不再烦你。
 
 ## ⚠️ 别干的事
 

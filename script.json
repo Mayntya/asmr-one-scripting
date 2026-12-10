@@ -2,12 +2,12 @@
   "name": "ASMR One",
   "icon": "headphones",
   "color": "rgba(255, 92, 141, 1)",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "runInApp": true,
   "localizedNames": {
     "zh": "ASMR One"
   },
   "localizedDescriptions": {
-    "zh": "asmr.one 客户端：串流与离线下载、字幕、睡眠定时与倍速、口味统计、自定义主题色"
+    "zh": "asmr.one 客户端：串流与离线下载、字幕、睡眠定时与倍速、口味统计、自定义主题色、启动检查更新"
   }
 }

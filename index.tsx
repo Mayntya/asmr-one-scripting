@@ -2,6 +2,7 @@ import { AppEvents, Label, Navigation, NavigationStack, Script, TabView, useEffe
 import { player } from "./lib/player"
 import { refreshAccount } from "./lib/api"
 import { library } from "./lib/store"
+import { ensureUpdateCheck } from "./lib/update"
 import { usePalette, themeMode } from "./lib/theme"
 import type { ColorScheme } from "scripting"
 import { DiscoverPage } from "./ui/DiscoverPage"
@@ -137,6 +138,7 @@ async function run() {
   refreshAccount()
   library.syncCloud()
   player.restore()
+  ensureUpdateCheck()
   // 刚进脚本时宿主还没把 scene 立起来，present 太早会被静默吞掉——只留个后台图标
   await sleep(120)
   openUI("run")

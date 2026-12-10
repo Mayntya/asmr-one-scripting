@@ -17,14 +17,6 @@ export function fmtHM(sec: number): string {
   return `${s} 秒`
 }
 
-export function fmtShort(sec: number): string {
-  const s = Math.max(0, Math.round(sec))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}`
-  return `${m}分`
-}
-
 export interface Totals {
   seconds: number
   nightSeconds: number
@@ -108,13 +100,6 @@ export function topVas(limit: number): Bucket[] {
     for (const v of r.vas) push(map, v, r)
   }
   return [...map.values()].sort((a, b) => b.seconds - a.seconds).slice(0, limit)
-}
-
-export function topTracks(limit: number): ListenRecord[] {
-  return library.tracks
-    .slice()
-    .sort((a, b) => b.seconds - a.seconds)
-    .slice(0, limit)
 }
 
 export function topLoops(limit: number): ListenRecord[] {

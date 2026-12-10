@@ -1,5 +1,5 @@
 import type { TrackNode, Work } from "./api"
-import { assetUrl } from "./api"
+import { assetUrl, fixWorkHosts } from "./api"
 
 /**
  * 离线缓存。文件放 App Group（不进 iCloud 同步，也不出现在「文件」App 里），
@@ -9,6 +9,8 @@ import { assetUrl } from "./api"
  */
 const ROOT = FileManager.appGroupDocumentsDirectory + "/asmr-offline"
 const INDEX_KEY = "asmr_offline_index"
+/** 未下完的队列也落盘：进程被杀（或者用户手动清）后，下次启动接着下。 */
+const QUEUE_KEY = "asmr_offline_queue"
 const MAX_CONCURRENT = 3
 
 export interface OfflineTrack {
@@ -79,6 +81,31 @@ function persist() {
   } catch {}
 }
 
+interface SavedTask {
+  workId: number
+  key: string
+  title: string
+  duration: number
+  url: string
+  rel: string
+  work: Work
+}
+
+function persistQueue() {
+  try {
+    const rows: SavedTask[] = tasks.map((t) => ({
+      workId: t.workId,
+      key: t.key,
+      title: t.title,
+      duration: t.duration,
+      url: t.url,
+      rel: t.rel,
+      work: t.work,
+    }))
+    Storage.set(QUEUE_KEY, rows)
+  } catch {}
+}
+
 function emit() {
   for (const f of listeners) {
     try {
@@ -111,16 +138,6 @@ export function offlineOf(workId: number): OfflineWork | null {
 
 export function offlineBytes(): number {
   return index.reduce((n, w) => n + w.bytes, 0)
-}
-
-export function isOffline(workId: number): boolean {
-  return offlineOf(workId) != null
-}
-
-/** 重新读一遍索引（外部改过存储后用）。 */
-export function refreshOffline() {
-  index = readIndex()
-  emit()
 }
 
 /** 播放用：命中本地文件就返回绝对路径，否则 null。 */
@@ -308,6 +325,7 @@ function finishTask(task: Task) {
     b.done += 1
     if (b.done >= b.total) batches.delete(task.workId)
   }
+  persistQueue()
   emit()
   pump()
 }
@@ -411,6 +429,7 @@ export function enqueueTracks(work: Work, tracks: TrackNode[]): number {
       cancel: () => {},
     })
   }
+  persistQueue()
   emit()
   pump()
   return pending.length
@@ -431,6 +450,7 @@ export function cancelTrack(workId: number, key: string) {
     b.total = Math.max(b.done, b.total - 1)
     if (b.done >= b.total) batches.delete(workId)
   }
+  persistQueue()
   emit()
   pump()
 }
@@ -441,6 +461,7 @@ export function cancelWork(workId: number) {
   for (const t of hit) t.cancel()
   tasks = tasks.filter((x) => x.workId !== workId)
   batches.delete(workId)
+  persistQueue()
   emit()
   pump()
 }
@@ -516,8 +537,66 @@ export function removeAllOffline() {
   batches = new Map()
   index = []
   persist()
+  persistQueue()
   try {
     FileManager.removeSync(ROOT)
   } catch {}
   emit()
 }
+
+/* —— 启动时把上次没下完的队列接回来 —— */
+
+/**
+ * 队列以前只活在内存里，进程一被杀就没了。现在写进 Storage，启动时全部当成 queued 重入队，
+ * 已落盘的那几轨直接进索引（防止「下完了但索引还没写」那个窗口期重复下载）。
+ */
+function restoreQueue() {
+  let rows: SavedTask[] = []
+  try {
+    const v = Storage.get<SavedTask[]>(QUEUE_KEY)
+    if (Array.isArray(v)) rows = v
+  } catch {}
+  if (rows.length === 0) return
+  let added = 0
+  for (const r of rows) {
+    if (r == null || typeof r.workId !== "number" || typeof r.key !== "string") continue
+    if (r.work == null || typeof r.url !== "string" || r.url.length === 0) continue
+    if (typeof r.rel !== "string" || r.rel.length === 0) continue
+    const id = `${r.workId}:${r.key}`
+    if (tasks.some((t) => t.id === id)) continue
+    if (isTrackOffline(r.workId, r.key)) continue
+    const work = fixWorkHosts(r.work)
+    const dest = ROOT + "/" + r.rel
+    const done = fileSize(dest)
+    if (done > 0) {
+      upsertTrack(work, { key: r.key, title: r.title, duration: r.duration ?? 0, rel: r.rel }, done)
+      continue
+    }
+    tasks.push({
+      id,
+      workId: r.workId,
+      key: r.key,
+      title: r.title ?? "",
+      duration: r.duration ?? 0,
+      url: r.url,
+      dest,
+      rel: r.rel,
+      state: "queued",
+      ratio: 0,
+      work,
+      cancel: () => {},
+    })
+    const b = batches.get(r.workId) ?? { title: work.title, total: 0, done: 0 }
+    b.total += 1
+    batches.set(r.workId, b)
+    added += 1
+  }
+  persistQueue()
+  if (added > 0) {
+    emit()
+    // 别和首页那几个请求抢带宽
+    setTimeout(() => pump(), 1500)
+  }
+}
+
+restoreQueue()

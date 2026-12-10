@@ -234,13 +234,6 @@ export function palette(s: ColorScheme = Device.colorScheme, accent?: AccentPres
   return a.key === "pink" ? base : tinted(base, a)
 }
 
-/** 仅调试/预览用：强制指定配色，传 null 恢复跟随设置。 */
-let schemeOverride: ColorScheme | null = null
-
-export function setSchemeOverride(s: ColorScheme | null) {
-  schemeOverride = s
-}
-
 /** 每页开头调一次。模式/色调一变，所有用它的地方一起重绘。 */
 export function usePalette(): Palette {
   const sys = useColorScheme()
@@ -252,20 +245,12 @@ export function usePalette(): Palette {
       watchers.delete(fn)
     }
   }, [])
-  const scheme: ColorScheme = schemeOverride ?? (mode === "system" ? sys : mode)
+  const scheme: ColorScheme = mode === "system" ? sys : mode
   return palette(scheme)
 }
 
-/* ---- 旧的固定色，仅作为兜底；新代码一律用 usePalette() ---- */
+/* ---- 旧的固定主色，仅作为兜底；新代码一律用 usePalette() ---- */
 export const ACCENT = "#FB7299"
-export const ACCENT_TEXT = "#FF8FB3"
-export const ACCENT_SOFT = "rgba(251, 114, 153, 0.16)"
-export const BG = "#120A10"
-export const CARD = "#18181B"
-export const CARD_HI = "#232327"
-export const CARD_LO = "#111113"
-export const SUB = "rgba(235, 235, 245, 0.55)"
-export const FAINT = "rgba(235, 235, 245, 0.32)"
 
 export function shape(radius = 16) {
   return { type: "rect" as const, cornerRadius: radius }

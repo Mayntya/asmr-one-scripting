@@ -70,24 +70,6 @@ export function SectionLabel({ text, right }: { text: string; right?: string }) 
   )
 }
 
-export function Badge({ n, hot }: { n: number; hot?: boolean }) {
-  const T = usePalette()
-  const on = hot === true || n <= 3
-  return (
-    <Text
-      font="caption2"
-      fontWeight="bold"
-      foregroundStyle={on ? T.onAccent : T.sub}
-      frame={{ width: 24, height: 20 }}
-      background={on ? T.accentText : T.rowBgHi}
-      clipShape={{ type: "rect", cornerRadius: 5 }}
-      multilineTextAlignment="center"
-    >
-      {String(n)}
-    </Text>
-  )
-}
-
 export function EmptyState({ icon, text }: { icon: string; text: string }) {  const T = usePalette()
   return (
     <VStack spacing={10} padding={{ top: 80 }} frame={{ maxWidth: Infinity }}>
