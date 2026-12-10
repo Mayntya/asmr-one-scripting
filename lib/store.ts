@@ -1,5 +1,5 @@
 import type { Work } from "./api"
-import { fetchCloudFavorites, isLoggedIn, onWorksLoaded, pushCloudFavorite } from "./api"
+import { assetUrl, fetchCloudFavorites, fixWorkHosts, isLoggedIn, onHostChange, onWorksLoaded, pushCloudFavorite } from "./api"
 
 export interface HistoryItem {
   work: Work
@@ -75,8 +75,9 @@ class Library {
       const raw = FileManager.readAsStringSync(FILE)
       const parsed = JSON.parse(raw)
       const base = emptyData()
+      const asWork = (w: any): Work => fixWorkHosts(w as Work)
       this.data = {
-        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : base.favorites,
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites.map(asWork) : base.favorites,
         liked: Array.isArray(parsed.liked)
           ? parsed.liked.filter(
               (it: any) =>
@@ -85,12 +86,20 @@ class Library {
                 (it.kind === "tag" || it.kind === "cv" || it.kind === "circle")
             )
           : base.liked,
-        history: Array.isArray(parsed.history) ? parsed.history : base.history,
-        tracks: Array.isArray(parsed.tracks) ? parsed.tracks : base.tracks,
+        history: Array.isArray(parsed.history)
+          ? parsed.history.map((h: any) =>
+              h != null && h.work != null ? { ...h, work: asWork(h.work) } : h
+            )
+          : base.history,
+        tracks: Array.isArray(parsed.tracks)
+          ? parsed.tracks.map((r: any) =>
+              r != null && typeof r.cover === "string" ? { ...r, cover: assetUrl(r.cover) } : r
+            )
+          : base.tracks,
         hours:
           Array.isArray(parsed.hours) && parsed.hours.length === 24 ? parsed.hours.map((n: any) => Number(n) || 0) : base.hours,
         totalSeconds: Number(parsed.totalSeconds ?? 0) || 0,
-        works: Array.isArray(parsed.works) ? parsed.works : [],
+        works: Array.isArray(parsed.works) ? parsed.works.map(asWork) : [],
         progress: parsed.progress != null && typeof parsed.progress === "object" ? parsed.progress : {},
       }
     } catch {
@@ -98,11 +107,30 @@ class Library {
     }
   }
 
-  private save(notify = true) {
+  private saveTimer: any = null
+  private dirty = false
+
+  private writeNow() {
     try {
       FileManager.writeAsStringSync(FILE, JSON.stringify(this.data))
     } catch {}
-    if (notify) for (const fn of this.listeners) fn()
+    this.dirty = false
+  }
+
+  /** notify=true 立即落盘并通知；后台计数（播放中每几秒一次）合并成最多 2 秒写一次。 */
+  private save(notify = true) {
+    if (notify) {
+      this.writeNow()
+      for (const fn of this.listeners) fn()
+      return
+    }
+    this.dirty = true
+    if (this.saveTimer != null) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      if (!this.dirty) return
+      this.writeNow()
+    }, 2000)
   }
 
   subscribe(fn: () => void) {
@@ -175,7 +203,13 @@ class Library {
     for (const w of this.data.works) map.set(w.id, w)
     let added = 0
     for (const w of list) {
-      if (map.has(w.id)) continue
+      const old = map.get(w.id)
+      if (old != null) {
+        // 再看一眼就挪到队尾，淘汰时轮不到它
+        map.delete(w.id)
+        map.set(w.id, old)
+        continue
+      }
       map.set(w.id, w)
       added += 1
     }
@@ -218,7 +252,13 @@ class Library {
   get rawSize(): number {
     try {
       if (!FileManager.existsSync(FILE)) return 0
-      return FileManager.readAsStringSync(FILE).length
+      const s = FileManager.readAsStringSync(FILE)
+      try {
+        // 中文一个字两到三个字节，.length 会严重低估
+        return new TextEncoder().encode(s).length
+      } catch {
+        return s.length * 2
+      }
     } catch {
       return 0
     }
@@ -350,10 +390,26 @@ class Library {
 
   flush() {
     this.pending = 0
-    this.save(false)
+    if (this.saveTimer != null) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    this.writeNow()
+  }
+
+  /** 网关换线了：把内存里所有封面地址改指当前 host，界面才会好。 */
+  rehost() {
+    const d = this.data
+    d.favorites = d.favorites.map(fixWorkHosts)
+    d.works = d.works.map(fixWorkHosts)
+    d.history = d.history.map((h) => ({ ...h, work: fixWorkHosts(h.work) }))
+    d.tracks = d.tracks.map((r) => ({ ...r, cover: assetUrl(r.cover) }))
+    this.save(true)
   }
 }
 
 export const library = new Library()
 
 onWorksLoaded((list) => library.cacheWorks(list))
+
+onHostChange(() => library.rehost())

@@ -58,6 +58,130 @@ function useOn() {
   return usePalette().scheme === "dark" ? ON_DARK : ON_LIGHT
 }
 
+type ToolKind = "rate" | "sleep" | "repeat" | "quality"
+
+const REPEAT_LABEL: Record<string, string> = {
+  all: "列表循环",
+  one: "单曲循环",
+  none: "播完即停",
+  shuffle: "随机播放",
+}
+
+function fmtRate(r: number): string {
+  return `${r}×`
+}
+
+/** 播放页底部的四个开关，长得像一颗颗小玻璃。 */
+function ToolChip({ text, on, onTap }: { text: string; on: boolean; onTap: () => void }) {
+  const ON = useOn()
+  return (
+    <HStack
+      spacing={0}
+      padding={{ horizontal: 11, vertical: 8 }}
+      background={on ? ON.glassHi : ON.glass}
+      border={{ style: ON.border, width: 0.6 }}
+      clipShape={shape(13)}
+      contentShape="rect"
+      onTapGesture={onTap}
+    >
+      <Text font="caption2" fontWeight="semibold" foregroundStyle={on ? ON.accent : ON.sub} lineLimit={1}>
+        {text}
+      </Text>
+    </HStack>
+  )
+}
+
+/** 自绘选项弹层（系统 confirmationDialog 在这个 App 里会顶掉导航栈）。父视图必须是 ZStack。 */
+function OptionLayer({
+  title,
+  note,
+  options,
+  value,
+  onPick,
+  onClose,
+}: {
+  title: string
+  note?: string
+  options: { id: string; label: string; sub?: string }[]
+  value: string | null
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  const ON = useOn()
+  return (
+    <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+      <Rectangle
+        fill="rgba(0,0,0,0.45)"
+        ignoresSafeArea
+        frame={{ maxWidth: Infinity, maxHeight: Infinity }}
+        onTapGesture={onClose}
+      />
+      <VStack spacing={10} frame={{ maxWidth: 300 }}>
+        <VStack
+          alignment="leading"
+          spacing={4}
+          padding={{ horizontal: 20, vertical: 18 }}
+          frame={{ maxWidth: Infinity }}
+          glassEffect={glass(26)}
+          background={ON.glassHi}
+          border={{ style: ON.border, width: 0.6 }}
+          clipShape={shape(26)}
+        >
+          <Text font="headline" fontWeight="semibold" foregroundStyle={ON.text} multilineTextAlignment="leading">
+            {title}
+          </Text>
+          {note != null ? (
+            <Text font="caption" foregroundStyle={ON.sub} multilineTextAlignment="leading">
+              {note}
+            </Text>
+          ) : null}
+        </VStack>
+        <VStack
+          spacing={0}
+          frame={{ maxWidth: Infinity }}
+          glassEffect={glass(26)}
+          background={ON.glassHi}
+          border={{ style: ON.border, width: 0.6 }}
+          clipShape={shape(26)}
+        >
+          {options.map((o) => {
+            const sel = o.id === value
+            return (
+              <HStack
+                key={o.id}
+                spacing={10}
+                padding={{ horizontal: 18, vertical: 13 }}
+                frame={{ maxWidth: Infinity }}
+                contentShape="rect"
+                onTapGesture={() => {
+                  onPick(o.id)
+                  onClose()
+                }}
+              >
+                <Text
+                  font="subheadline"
+                  fontWeight={sel ? "semibold" : "regular"}
+                  foregroundStyle={ON.text}
+                  lineLimit={1}
+                >
+                  {o.label}
+                </Text>
+                <Spacer />
+                {o.sub != null ? (
+                  <Text font="caption2" foregroundStyle={ON.faint} lineLimit={1}>
+                    {o.sub}
+                  </Text>
+                ) : null}
+                {sel ? <Image systemName="checkmark" font="footnote" fontWeight="bold" foregroundStyle={ON.accent} /> : null}
+              </HStack>
+            )
+          })}
+        </VStack>
+      </VStack>
+    </ZStack>
+  )
+}
+
 export function usePlayerState(): PlayerState {
   const [state, setState] = useState<PlayerState>({ ...player.state })
   useEffect(() => {
@@ -207,6 +331,7 @@ export function PlayerPage() {
   const state = usePlayerState()
   const dismiss = Navigation.useDismiss()
   const [tick, setTick] = useState(0)
+  const [tool, setTool] = useState<ToolKind | null>(null)
   const work = state.work
   const track = state.tracks[state.index]
 
@@ -253,6 +378,13 @@ export function PlayerPage() {
   const duration = state.duration > 0 ? state.duration : track?.duration ?? 0
   const fav = tick >= 0 && library.isFavorite(work.id)
 
+  const sleepLabel = state.sleepEndOfTrack
+    ? "轨尾"
+    : state.sleepEndsAt != null
+    ? `${Math.max(1, Math.round((state.sleepEndsAt - Date.now()) / 60000))}分`
+    : "关"
+  const repeatShort: Record<string, string> = { all: "列表", one: "单曲", none: "停止", shuffle: "随机" }
+
   const cueAt = cueIndexAt(state.lrc, state.time)
   const curLine = cueAt >= 0 ? state.lrc[cueAt].text : ""
   const prevLine = cueAt > 0 ? state.lrc[cueAt - 1].text : ""
@@ -265,6 +397,7 @@ export function PlayerPage() {
       navigationBarVisibility="hidden"
       navigationBarBackButtonHidden
     >
+      <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       <VStack
         spacing={0}
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
@@ -457,6 +590,26 @@ export function PlayerPage() {
               />
             </HStack>
 
+            <HStack spacing={7} frame={{ maxWidth: Infinity }} alignment="center">
+              <ToolChip text={`倍速 ${fmtRate(state.rate)}`} on={state.rate !== 1} onTap={() => setTool("rate")} />
+              <ToolChip
+                text={`睡眠 ${sleepLabel}`}
+                on={state.sleepEndsAt != null || state.sleepEndOfTrack}
+                onTap={() => setTool("sleep")}
+              />
+              <ToolChip
+                text={`循环 ${repeatShort[state.repeat] ?? "列表"}`}
+                on={state.repeat !== "all"}
+                onTap={() => setTool("repeat")}
+              />
+              <ToolChip
+                text={`音质 ${state.quality === "low" ? "省流" : "自动"}`}
+                on={state.quality === "low"}
+                onTap={() => setTool("quality")}
+              />
+              <Spacer />
+            </HStack>
+
             {subtitleOpen ? (
               <VStack
                 spacing={8}
@@ -544,6 +697,71 @@ export function PlayerPage() {
           </VStack>
         </ScrollView>
       </VStack>
+
+      {tool === "rate" ? (
+        <OptionLayer
+          title="播放倍速"
+          note="慢一点更催眠，快一点省时间。"
+          value={String(state.rate)}
+          options={[0.75, 1, 1.25, 1.5, 2].map((r) => ({ id: String(r), label: fmtRate(r) }))}
+          onPick={(id) => player.setRate(Number(id))}
+          onClose={() => setTool(null)}
+        />
+      ) : null}
+
+      {tool === "sleep" ? (
+        <OptionLayer
+          title="睡眠定时"
+          note="最后 15 秒会渐弱，不会被突然掐断。"
+          value={state.sleepEndOfTrack ? "track" : state.sleepEndsAt != null ? "on" : "off"}
+          options={[
+            { id: "off", label: "关闭" },
+            { id: "15", label: "15 分钟" },
+            { id: "30", label: "30 分钟" },
+            { id: "45", label: "45 分钟" },
+            { id: "60", label: "60 分钟" },
+            { id: "90", label: "90 分钟" },
+            { id: "track", label: "本轨播完就停" },
+          ]}
+          onPick={(id) => {
+            if (id === "off") player.cancelSleep()
+            else if (id === "track") player.sleepAtEndOfTrack()
+            else player.sleepIn(Number(id))
+          }}
+          onClose={() => setTool(null)}
+        />
+      ) : null}
+
+      {tool === "repeat" ? (
+        <OptionLayer
+          title="播放模式"
+          note="单曲循环适合循环催眠音；播完即停半夜不会被吵。"
+          value={state.repeat}
+          options={[
+            { id: "all", label: "列表循环", sub: "整张听完从头再来" },
+            { id: "one", label: "单曲循环", sub: "一直停在当前这轨" },
+            { id: "none", label: "播完即停", sub: "最后一轨结束就停" },
+            { id: "shuffle", label: "随机播放", sub: "随机挑下一轨" },
+          ]}
+          onPick={(id) => player.setRepeat(id as PlayerState["repeat"])}
+          onClose={() => setTool(null)}
+        />
+      ) : null}
+
+      {tool === "quality" ? (
+        <OptionLayer
+          title="音质"
+          note="省流用低码率音源，流量紧张时切这个；已下载的离线文件不受影响。"
+          value={state.quality}
+          options={[
+            { id: "auto", label: "自动", sub: "原始文件" },
+            { id: "low", label: "省流", sub: "低码率" },
+          ]}
+          onPick={(id) => player.setQuality(id as PlayerState["quality"])}
+          onClose={() => setTool(null)}
+        />
+      ) : null}
+      </ZStack>
     </NavigationStack>
   )
 }

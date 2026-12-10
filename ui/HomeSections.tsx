@@ -306,7 +306,7 @@ export function CvBubble({ name, count }: { name: string; count: number }) {
   return (
     <NavigationLink destination={<TagPage kind="cv" value={name} />} buttonStyle="plain">
       <VStack spacing={6} frame={{ width: CV_W }}>
-        <ZStack frame={{ width: 64, height: 64 }} background={c.bg} clipShape="circle">
+        <ZStack frame={{ width: 64, height: 64 }} background={c.bg} clipShape={shape(32)}>
           <Text font="title2" fontWeight="bold" foregroundStyle={c.fg}>
             {name.slice(0, 1)}
           </Text>

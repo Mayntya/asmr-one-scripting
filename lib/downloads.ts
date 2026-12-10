@@ -1,4 +1,5 @@
 import type { TrackNode, Work } from "./api"
+import { assetUrl } from "./api"
 
 /**
  * 离线缓存。文件放 App Group（不进 iCloud 同步，也不出现在「文件」App 里），
@@ -59,7 +60,8 @@ interface Task {
 function readIndex(): OfflineWork[] {
   try {
     const v = Storage.get<OfflineWork[]>(INDEX_KEY)
-    return Array.isArray(v) ? v : []
+    if (!Array.isArray(v)) return []
+    return v.map((w) => (w != null ? { ...w, cover: assetUrl(w.cover) } : w))
   } catch {
     return []
   }
@@ -325,6 +327,31 @@ function start(task: Task) {
       task.cancel = cancel
     }
   )
+
+  // 后台会话偶尔会把 onFinish 弄丢，进度长时间不动就当成失败，别占着并发槽
+  const watch = async () => {
+    let lastRatio = -1
+    let stalls = 0
+    while (tasks.some((t) => t.id === task.id) && task.state === "running") {
+      await new Promise<void>((r) => setTimeout(r, 15000))
+      if (!tasks.some((t) => t.id === task.id)) return
+      if (task.ratio !== lastRatio) {
+        lastRatio = task.ratio
+        stalls = 0
+        continue
+      }
+      stalls += 1
+      if (stalls < 8) continue
+      lastError = { workId: task.workId, message: "下载卡住了，已跳过" }
+      try {
+        task.cancel()
+      } catch {}
+      tasks = tasks.filter((t) => t.id !== task.id)
+      finishTask(task)
+      return
+    }
+  }
+  watch()
     .then(() => {
       const sz = fileSize(task.dest)
       upsertTrack(task.work, task, sz)
@@ -400,7 +427,8 @@ export function cancelTrack(workId: number, key: string) {
   tasks = tasks.filter((x) => x !== t)
   const b = batches.get(workId)
   if (b != null) {
-    b.done += 1
+    // 取消的是“不再做”，不是“做完了”：总数减一，done 不动
+    b.total = Math.max(b.done, b.total - 1)
     if (b.done >= b.total) batches.delete(workId)
   }
   emit()

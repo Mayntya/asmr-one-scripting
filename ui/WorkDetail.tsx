@@ -61,6 +61,7 @@ export function WorkDetail({ work }: { work: Work }) {
   const [prog, setProg] = useState<WorkProgress | null>(workProgress(work.id))
   const [, setTick] = useState(0)
   const [ask, setAsk] = useState<"del" | "cancel" | null>(null)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     const up = () => {
@@ -72,8 +73,17 @@ export function WorkDetail({ work }: { work: Work }) {
     return subscribeOffline(up)
   }, [work.id])
 
+  // 别处取消收藏也要跟着变，不能只靠建页那一瞬间
+  useEffect(() => {
+    const up = () => setFav(library.isFavorite(work.id))
+    up()
+    return library.subscribe(up)
+  }, [work.id])
+
   useEffect(() => {
     let alive = true
+    setLoading(true)
+    setError(null)
     getTracks(work.id)
       .then((list) => {
         if (!alive) return
@@ -95,7 +105,7 @@ export function WorkDetail({ work }: { work: Work }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [work.id, reload])
 
   const audio = flattenAudio(tracks)
   const rows = buildRows(tracks, { n: 0 }, [])
@@ -360,9 +370,23 @@ export function WorkDetail({ work }: { work: Work }) {
         ) : null}
 
         {error != null ? (
-          <Text font="footnote" foregroundStyle={T.accentText}>
-            {error}
-          </Text>
+          <VStack spacing={8} alignment="leading" frame={{ maxWidth: Infinity, alignment: "leading" }}>
+            <Text font="footnote" foregroundStyle={T.accentText} multilineTextAlignment="leading">
+              {error}
+            </Text>
+            <Text
+              font="footnote"
+              fontWeight="semibold"
+              foregroundStyle={T.text}
+              padding={{ horizontal: 14, vertical: 8 }}
+              background={T.card}
+              clipShape={shape(12)}
+              contentShape="rect"
+              onTapGesture={() => setReload((n) => n + 1)}
+            >
+              重试
+            </Text>
+          </VStack>
         ) : null}
 
         {(() => {

@@ -32,12 +32,12 @@ export function parseLrc(raw: string): LrcCue[] {
 
 /** 解析 `01:23:45.678` / `23:45.678` 这种时间戳。 */
 function stampToSec(s: string): number {
-  const m = s.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/)
+  const m = s.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/)
   if (m == null) return 0
   const h = m[1] != null ? Number(m[1]) : 0
   const min = Number(m[2])
   const sec = Number(m[3])
-  const ms = Number((m[4] + "000").slice(0, 3))
+  const ms = m[4] != null ? Number((m[4] + "000").slice(0, 3)) : 0
   return h * 3600 + min * 60 + sec + ms / 1000
 }
 

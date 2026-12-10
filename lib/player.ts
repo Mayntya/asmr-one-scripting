@@ -1,11 +1,14 @@
 import type { TrackNode, Work } from "./api"
-import { fetchText, getTracks, pickSubtitle } from "./api"
+import { assetUrl, fetchText, getTracks, pickSubtitle } from "./api"
 import type { LrcCue } from "./lrc"
 import { parseSubtitle } from "./lrc"
 import { library } from "./store"
 import { loadSession, saveSession } from "./session"
 import { offlinePath } from "./downloads"
 
+
+export type RepeatMode = "all" | "one" | "none" | "shuffle"
+export type Quality = "auto" | "low"
 
 export interface PlayerState {
   work: Work | null
@@ -19,7 +22,37 @@ export interface PlayerState {
   subtitleOn: boolean
   subtitleLoading: boolean
   lrc: LrcCue[]
+  /** 播放速度，1 = 原速。 */
+  rate: number
+  repeat: RepeatMode
+  quality: Quality
+  /** 睡眠定时到点的绝对时间（毫秒）。 */
+  sleepEndsAt: number | null
+  /** 播完当前这一轨就停。 */
+  sleepEndOfTrack: boolean
 }
+
+const RATE_KEY = "asmr.play.rate"
+const REPEAT_KEY = "asmr.play.repeat"
+const QUALITY_KEY = "asmr.play.quality"
+
+function savedValue<T>(key: string): T | null {
+  try {
+    return Storage.get<T>(key) ?? null
+  } catch {
+    return null
+  }
+}
+
+const SAVED_RATE = (() => {
+  const v = savedValue<number>(RATE_KEY)
+  return typeof v === "number" && v >= 0.5 && v <= 2 ? v : 1
+})()
+const SAVED_REPEAT: RepeatMode = (() => {
+  const v = savedValue<RepeatMode>(REPEAT_KEY)
+  return v === "all" || v === "one" || v === "none" || v === "shuffle" ? v : "all"
+})()
+const SAVED_QUALITY: Quality = savedValue<Quality>(QUALITY_KEY) === "low" ? "low" : "auto"
 
 class PlayerController {
   private ap = new AVPlayer()
@@ -35,6 +68,12 @@ class PlayerController {
   private loaded = false
   private treeCache = new Map<number, TrackNode[]>()
   private lrcCache = new Map<string, LrcCue[]>()
+  /** load() 的序号：await 回来之后旧的那次直接作废。 */
+  private loadSeq = 0
+  private fading = false
+  /** 上一次真正开始播的轨，用来识别“同一轨重头再来”。 */
+  private lastStartedKey = ""
+  private lastStartedAt = 0
 
   state: PlayerState = {
     work: null,
@@ -48,17 +87,34 @@ class PlayerController {
     subtitleOn: false,
     subtitleLoading: false,
     lrc: [],
+    rate: SAVED_RATE,
+    repeat: SAVED_REPEAT,
+    quality: SAVED_QUALITY,
+    sleepEndsAt: null,
+    sleepEndOfTrack: false,
   }
 
   constructor() {
     this.ap.volume = 1
+    try {
+      this.ap.defaultRate = this.state.rate
+    } catch {}
     this.ap.onReadyToPlay = () => {
       this.state.loading = false
       this.state.duration = this.ap.duration || this.state.duration
       const track = this.current
-      if (track != null && this.state.work != null) {
+      // 循环把同一轨又放一遍不算新的一次播放，否则“播放次数榜”会被刷成假的
+      const replay =
+        track != null &&
+        track.key === this.lastStartedKey &&
+        Date.now() - this.lastStartedAt < ((this.state.duration || 0) + 20) * 1000
+      if (track != null && this.state.work != null && !replay) {
         library.pushHistory(this.state.work, track, this.state.index)
         library.countPlay(track.key)
+      }
+      if (track != null) {
+        this.lastStartedKey = track.key
+        this.lastStartedAt = Date.now()
       }
       if (this.pendingSeek != null) {
         const at = this.pendingSeek
@@ -81,7 +137,16 @@ class PlayerController {
     }
     this.ap.onEnded = () => {
       if (this.state.work != null && this.current != null) library.clearTrackProgress(this.current.key)
-      this.next()
+      if (this.state.sleepEndOfTrack) {
+        this.state.sleepEndOfTrack = false
+        this.state.playing = false
+        this.syncBackground()
+        this.syncNowPlaying(true)
+        this.persist()
+        this.emit()
+        return
+      }
+      this.advance(true)
     }
     this.ap.onError = (message: string) => {
       this.state.loading = false
@@ -237,7 +302,7 @@ class PlayerController {
 
   /** 锁屏封面，拉一次存着。 */
   private async loadArtwork(work: Work) {
-    const url = work.cover || work.thumb
+    const url = assetUrl(work.cover) || assetUrl(work.thumb)
     if (url === this.artworkKey) return
     this.artworkKey = url
     this.artwork = null
@@ -304,6 +369,11 @@ class PlayerController {
     if (hit != null) return hit
     const t = await getTracks(work.id)
     this.treeCache.set(work.id, t)
+    while (this.treeCache.size > 24) {
+      const first = this.treeCache.keys().next().value
+      if (first == null) break
+      this.treeCache.delete(first)
+    }
     return t
   }
 
@@ -336,7 +406,14 @@ class PlayerController {
     } catch {
       cues = []
     }
-    if (cues.length > 0) this.lrcCache.set(ck, cues)
+    if (cues.length > 0) {
+      this.lrcCache.set(ck, cues)
+      while (this.lrcCache.size > 80) {
+        const first = this.lrcCache.keys().next().value
+        if (first == null) break
+        this.lrcCache.delete(first)
+      }
+    }
     // 等网络这阵子用户可能又切了，旧轨的结果丢掉
     if (this.state.tracks[this.state.index] !== track) return
     this.state.lrc = cues
@@ -349,9 +426,20 @@ class PlayerController {
     this.emit()
   }
 
-  private async load(index: number, autoplay: boolean) {
+  /** 按当前音质设置挑一个地址。 */
+  private pickUrl(track: TrackNode): string | null {
+    const low = track.lowUrl != null && track.lowUrl.length > 0 ? track.lowUrl : null
+    const full = track.url != null && track.url.length > 0 ? track.url : null
+    if (this.state.quality === "low") return low ?? full
+    return full ?? low
+  }
+
+  private async load(index: number, autoplay: boolean, seekTo?: number) {
     const track = this.state.tracks[index]
     if (track == null) return
+
+    // 每次切轨领一个号，await 回来的旧请求直接作废
+    const seq = ++this.loadSeq
 
     if (this.current != null && this.state.time > 5) {
       library.setTrackProgress(this.current.key, this.state.time)
@@ -368,14 +456,17 @@ class PlayerController {
     // 断点：3 秒以内算没听，最后 5 秒算听完
     const resume = library.trackProgress(track.key)
     const total = track.duration || 0
-    this.pendingSeek = resume > 3 && (total <= 0 || resume < total - 5) ? resume : null
+    const fresh = resume > 3 && (total <= 0 || resume < total - 5) ? resume : null
+    this.pendingSeek = seekTo ?? fresh
     if (this.pendingSeek != null) this.state.time = this.pendingSeek
 
     this.emit()
 
     await this.prepareSession()
+    // 等权限 / 会话这半秒里用户可能又切走了，旧的这次整体丢掉
+    if (seq !== this.loadSeq) return
 
-    const url = track.url ?? track.lowUrl
+    const url = this.pickUrl(track)
     const local = this.state.work != null ? offlinePath(this.state.work.id, track.key) : null
     if (url == null && local == null) {
       this.state.loading = false
@@ -393,8 +484,12 @@ class PlayerController {
     }
     this.loaded = true
 
+    try {
+      this.ap.defaultRate = this.state.rate
+    } catch {}
+
     if (autoplay) {
-      this.ap.play()
+      this.ap.play(this.state.rate)
       this.state.playing = true
     }
     this.syncBackground()
@@ -414,7 +509,7 @@ class PlayerController {
       this.state.playing = false
     } else {
       this.prepareSession()
-      this.ap.play()
+      this.ap.play(this.state.rate)
       this.state.playing = true
     }
     this.syncBackground()
@@ -423,16 +518,120 @@ class PlayerController {
     this.emit()
   }
 
+  /** 一轨结束后的去向。auto = 自动播完，用户手动点“下一首”总循环。 */
+  private advance(auto: boolean) {
+    const n = this.state.tracks.length
+    if (n === 0) return
+    const mode = this.state.repeat
+
+    if (auto && mode === "none") {
+      if (n === 1 || this.state.index >= n - 1) {
+        this.stopAtEnd()
+        return
+      }
+      this.load(this.state.index + 1, true)
+      return
+    }
+    if (auto && mode === "shuffle" && n > 1) {
+      let r = this.state.index
+      while (r === this.state.index) r = Math.floor(Math.random() * n)
+      this.load(r, true)
+      return
+    }
+    if (auto && mode === "one") {
+      this.load(this.state.index, true)
+      return
+    }
+    this.load((this.state.index + 1) % n, true)
+  }
+
+  /** 播完最后一轨后停住，不绕回头。 */
+  private stopAtEnd() {
+    this.ap.pause()
+    this.state.playing = false
+    // 停在轨尾的话再点播放会立刻又结束，回零
+    try {
+      this.ap.currentTime = 0
+    } catch {}
+    this.state.time = 0
+    if (this.current != null) library.clearTrackProgress(this.current.key)
+    this.syncBackground()
+    this.syncNowPlaying(true)
+    this.persist()
+    this.emit()
+  }
+
   next() {
     if (this.state.tracks.length === 0) return
-    const next = (this.state.index + 1) % this.state.tracks.length
-    this.load(next, true)
+    this.advance(false)
   }
 
   prev() {
     if (this.state.tracks.length === 0) return
+    // 听了 5 秒以上按“重来”，和系统音乐一致
+    if (this.state.time > 5) {
+      this.seek(0)
+      return
+    }
     const prev = (this.state.index - 1 + this.state.tracks.length) % this.state.tracks.length
     this.load(prev, true)
+  }
+
+  setRate(rate: number) {
+    const r = Math.max(0.5, Math.min(2, Math.round(rate * 100) / 100))
+    this.state.rate = r
+    try {
+      this.ap.defaultRate = r
+      if (this.state.playing) this.ap.play(r)
+    } catch {}
+    try {
+      Storage.set(RATE_KEY, r)
+    } catch {}
+    this.emit()
+  }
+
+  setRepeat(mode: RepeatMode) {
+    this.state.repeat = mode
+    try {
+      Storage.set(REPEAT_KEY, mode)
+    } catch {}
+    this.emit()
+  }
+
+  /** 换音质要重载当前音源，尽量留在原来的时间点。 */
+  setQuality(q: Quality) {
+    if (q === this.state.quality) return
+    this.state.quality = q
+    try {
+      Storage.set(QUALITY_KEY, q)
+    } catch {}
+    this.emit()
+    if (this.loaded) this.load(this.state.index, this.state.playing, this.state.time)
+  }
+
+  /** 睡眠定时：minutes 后渐弱并暂停。 */
+  sleepIn(minutes: number) {
+    this.state.sleepEndOfTrack = false
+    this.state.sleepEndsAt = Date.now() + minutes * 60000
+    this.emit()
+  }
+
+  sleepAtEndOfTrack() {
+    this.state.sleepEndsAt = null
+    this.state.sleepEndOfTrack = true
+    this.ap.volume = 1
+    this.fading = false
+    this.emit()
+  }
+
+  cancelSleep() {
+    this.state.sleepEndsAt = null
+    this.state.sleepEndOfTrack = false
+    try {
+      this.ap.volume = 1
+    } catch {}
+    this.fading = false
+    this.emit()
   }
 
   jumpTo(index: number) {
@@ -476,6 +675,34 @@ class PlayerController {
       this.lastSavedAt = now
       library.setTrackProgress(this.current.key, t)
       this.persist()
+    }
+
+    if (this.state.sleepEndsAt != null) {
+      const left = this.state.sleepEndsAt - now
+      if (left <= 0) {
+        this.state.sleepEndsAt = null
+        this.ap.pause()
+        this.state.playing = false
+        try {
+          this.ap.volume = 1
+        } catch {}
+        this.fading = false
+        this.syncBackground()
+        this.syncNowPlaying(true)
+        this.persist()
+        changed = true
+      } else if (left <= 15000 && this.state.playing) {
+        // 最后 15 秒慢慢淡出，睡着前不会被掐断
+        try {
+          this.ap.volume = Math.max(0.04, left / 15000)
+        } catch {}
+        this.fading = true
+      } else if (this.fading) {
+        try {
+          this.ap.volume = 1
+        } catch {}
+        this.fading = false
+      }
     }
 
     if (this.state.playing) this.syncNowPlaying()

@@ -45,7 +45,13 @@ export function DownloadSheet({ work, tracks }: { work: Work; tracks: TrackNode[
 
   const chosen = groups.filter((g) => sel.has(g.id))
   const chosenTracks = chosen.flatMap((g) => g.tracks).filter((t) => !isTrackOffline(work.id, t.key))
-  const chosenBytes = chosen.reduce((n, g) => n + g.bytes, 0)
+  // 只算真正要下的那几轨，已在本地的不算体积
+  const chosenBytes = chosen.reduce(
+    (n, g) =>
+      n +
+      g.tracks.reduce((a, t) => (isTrackOffline(work.id, t.key) ? a : a + (t.size ?? 0)), 0),
+    0
+  )
 
   const toggle = (id: string) => {
     const next = new Set(sel)
@@ -60,7 +66,9 @@ export function DownloadSheet({ work, tracks }: { work: Work; tracks: TrackNode[
     dismiss()
   }
 
-  const allOn = groups.every((g) => sel.has(g.id))
+  // 可选的只有「还没下完的音轨」，视频组和已下完的不参与全选
+  const selectable = groups.filter((g) => g.audio && g.tracks.some((t) => !isTrackOffline(work.id, t.key)))
+  const allOn = selectable.length > 0 && selectable.every((g) => sel.has(g.id))
 
   return (
     <NavigationStack navigationBarVisibility="hidden" navigationBarBackButtonHidden>
@@ -91,7 +99,7 @@ export function DownloadSheet({ work, tracks }: { work: Work; tracks: TrackNode[
             background={T.veil}
             clipShape={shape(14)}
             contentShape="rect"
-            onTapGesture={() => setSel(allOn ? new Set() : new Set(groups.map((g) => g.id)))}
+            onTapGesture={() => setSel(allOn ? new Set() : new Set(selectable.map((g) => g.id)))}
           >
             <Text font="footnote" fontWeight="semibold" foregroundStyle={T.subText}>
               {allOn ? "清空" : "全选"}

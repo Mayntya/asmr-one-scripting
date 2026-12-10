@@ -148,10 +148,11 @@ function bodyOf(html: string): string {
 export async function fetchWikiWork(rj: string): Promise<WikiWork | null> {
   const key = rjText(rj)
   const cacheName = `work-${key}.json`
-  const cached = readCache<WikiWork>(cacheName, WORK_TTL)
-  if (cached) return cached.rj.length > 0 ? cached : null
+  // 负缓存用短 TTL：先看没命中的，过期了才允许再去问一次
   const miss = readCache<WikiWork>(cacheName, MISS_TTL)
-  if (miss) return null
+  if (miss != null && miss.rj.length === 0) return null
+  const cached = readCache<WikiWork>(cacheName, WORK_TTL)
+  if (cached != null && cached.rj.length > 0) return cached
   const html = await getHtml(`/zh/works/${key}`)
   if (html == null) return null
 

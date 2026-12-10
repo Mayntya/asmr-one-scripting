@@ -1,9 +1,32 @@
 import { HStack, Image, Navigation, Rectangle, ScrollView, Text, VStack, ZStack, useEffect, useState } from "scripting"
-import { formatDuration } from "../lib/api"
-import { fmtBytes, offlineOf, removeOffline, removeTrack, subscribeOffline } from "../lib/downloads"
+import { flattenAudio, formatDuration } from "../lib/api"
+import type { Work } from "../lib/api"
+import { fmtBytes, offlineNodes, offlineOf, removeOffline, removeTrack, subscribeOffline } from "../lib/downloads"
 import type { OfflineWork } from "../lib/downloads"
+import { player } from "../lib/player"
 import { shape, usePalette } from "../lib/theme"
 import { ConfirmLayer, GroupLabel, ListCard, ListRow, PageHeader } from "./parts"
+import { PlayerPage } from "./PlayerView"
+
+/** 离线索引里没有标签 / CV / 评分，先摆一份能播的最小 Work。 */
+function workOf(w: OfflineWork): Work {
+  return {
+    id: w.id,
+    title: w.title,
+    circle: w.circle,
+    vas: [],
+    tags: [],
+    duration: w.duration,
+    nsfw: false,
+    rate: 0,
+    rateCount: 0,
+    dlCount: 0,
+    release: "",
+    cover: w.cover,
+    thumb: w.cover,
+    samCover: w.cover,
+  }
+}
 
 /** 一部作品的离线缓存详情：先看作品，再点进来看具体是哪几轨。
  *  删掉最后一轨时整条记录会消失，这里顺手把自己关掉。 */
@@ -64,6 +87,21 @@ export function OfflineWorkPage({ workId }: { workId: number }) {
               </Text>
             </VStack>
           </HStack>
+
+          <ListCard>
+            <ListRow
+              icon="play.circle.fill"
+              title="播放全部"
+              detail="断网也能听"
+              last
+              onTap={() => {
+                const audio = flattenAudio(offlineNodes(workId))
+                if (audio.length === 0) return
+                player.playList(workOf(w), audio, 0)
+                Navigation.present({ element: <PlayerPage /> })
+              }}
+            />
+          </ListCard>
 
           <GroupLabel text="已下载的音轨" />
           <ListCard>

@@ -15,9 +15,6 @@ const ORDERS: { key: SortKey; label: string }[] = [
   { key: "rating", label: "评分" },
 ]
 
-/** 请求序号，慢的旧请求不许盖掉新结果。 */
-let tagSeq = 0
-
 export type TagKind = "tag" | "cv" | "circle"
 
 /** 页面右上角的心形收藏按钮。标签 / CV 页共用。 */
@@ -47,25 +44,27 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 请求序号：慢的旧请求不许盖掉新结果。每份页面各算各的，互相不干扰
+  const [seq] = useState({ n: 0 })
 
   const tone = kind === "tag" ? tagTone(value) : kind === "cv" ? cvTone(value) : circleTone(value)
   const query = kind === "tag" ? `$tag:${value}$` : kind === "cv" ? `$va:${value}$` : `$circle:${value}$`
 
   const load = async (p: number, o: SortKey) => {
-    const mine = ++tagSeq
+    const mine = ++seq.n
     setLoading(true)
     setError(null)
     try {
       const res = await searchWorks(query, p, o, PAGE_SIZE)
-      if (mine !== tagSeq) return
+      if (mine !== seq.n) return
       setWorks((prev) => (p === 1 ? res.works : [...prev, ...res.works]))
       setTotal(res.total)
       setPage(p)
     } catch (e: any) {
-      if (mine !== tagSeq) return
+      if (mine !== seq.n) return
       setError(String(e?.message ?? e))
     } finally {
-      if (mine === tagSeq) setLoading(false)
+      if (mine === seq.n) setLoading(false)
     }
   }
 
@@ -128,9 +127,23 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
         </HStack>
 
         {error != null ? (
-          <Text font="footnote" foregroundStyle={T.accentText} multilineTextAlignment="center">
-            {error}
-          </Text>
+          <VStack spacing={8} frame={{ maxWidth: Infinity }}>
+            <Text font="footnote" foregroundStyle={T.accentText} multilineTextAlignment="center">
+              {error}
+            </Text>
+            <Text
+              font="footnote"
+              fontWeight="semibold"
+              foregroundStyle={T.text}
+              padding={{ horizontal: 14, vertical: 8 }}
+              background={T.card}
+              clipShape={shape(12)}
+              contentShape="rect"
+              onTapGesture={() => load(1, order)}
+            >
+              重试
+            </Text>
+          </VStack>
         ) : null}
 
         {!loading && works.length === 0 && error == null ? (

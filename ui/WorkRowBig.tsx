@@ -53,7 +53,9 @@ export function WorkRowBig({ work }: { work: Work }) {
               </Text>
               <Spacer />
               <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
-                {`${(work.dlCount / 1000).toFixed(0)}k DL`}
+                {work.dlCount >= 1000
+                  ? `${(work.dlCount / 1000).toFixed(1).replace(/\.0$/, "")}k DL`
+                  : `${work.dlCount} DL`}
               </Text>
             </HStack>
           </VStack>

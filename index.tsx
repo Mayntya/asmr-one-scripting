@@ -21,20 +21,6 @@ function App() {
   const forced = themeMode() === "system" ? undefined : (themeMode() as ColorScheme)
 
   useEffect(() => {
-    let alive = true
-    const loop = async () => {
-      while (alive) {
-        await sleep(1000)
-        player.tick()
-      }
-    }
-    loop()
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  useEffect(() => {
     const onPhase = (phase: string) => {
       if (phase === "background") {
         player.keepAlive()
@@ -92,6 +78,22 @@ function App() {
 
 let uiOpen = false
 let uiToken = 0
+let ticking = false
+
+/** 全局 1 秒心跳。界面关掉（最小化）后 App 会卸载，记账不能只活在 App 里。 */
+function startTicker() {
+  if (ticking) return
+  ticking = true
+  const loop = async () => {
+    while (true) {
+      await sleep(1000)
+      try {
+        player.tick()
+      } catch {}
+    }
+  }
+  loop()
+}
 
 /** 启动轨迹落盘，出问题直接读这个文件，别猜。 */
 function log(msg: string) {
@@ -131,6 +133,7 @@ function openUI(why: string, attempt = 0) {
 
 async function run() {
   log("run: start")
+  startTicker()
   refreshAccount()
   library.syncCloud()
   player.restore()

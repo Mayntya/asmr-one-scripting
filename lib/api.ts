@@ -24,12 +24,54 @@ export function apiHostIndex(): number {
   return hostIdx
 }
 
+let hostListeners: (() => void)[] = []
+
 export function setApiHostIndex(i: number) {
   if (i < 0 || i >= API_HOSTS.length) return
+  const changed = i !== hostIdx
   hostIdx = i
   try {
     Storage.set(HOST_KEY, i)
   } catch {}
+  if (!changed) return
+  for (const fn of hostListeners) {
+    try {
+      fn()
+    } catch {}
+  }
+}
+
+/** 网关换线时回调，已落盘的绝对地址要跟着重写。 */
+export function onHostChange(cb: () => void): () => void {
+  hostListeners.push(cb)
+  return () => {
+    hostListeners = hostListeners.filter((f) => f !== cb)
+  }
+}
+
+/**
+ * 落盘的数据（收藏/历史/离线索引）里存的是取回来那一刻的绝对地址。
+ * 网关换线后那些地址就指向一个连不上的 host，封面全部变灰，
+ * 所以用到的时候统一按当前 host 重写一遍。
+ */
+const ASSET_HOST_RE = /^https?:\/\/api(?:\.asmr\.one|\.asmr-\d+\.com)/
+
+export function assetUrl(u: string | null | undefined): string {
+  if (u == null || u.length === 0) return ""
+  const m = ASSET_HOST_RE.exec(u)
+  if (m == null) return u
+  return apiHost() + u.slice(m[0].length)
+}
+
+/** 同上，顺手把 Work 的三个封面地址都过一遍。 */
+export function fixWorkHosts(w: Work): Work {
+  if (w == null) return w
+  return {
+    ...w,
+    cover: assetUrl(w.cover),
+    thumb: assetUrl(w.thumb),
+    samCover: assetUrl(w.samCover),
+  }
 }
 
 /** ——— 账号 ——— */
@@ -122,9 +164,39 @@ export async function refreshAccount(): Promise<string | null> {
     }
     logoutAccount()
     return null
-  } catch {
+  } catch (e: any) {
+    // token 过期就清掉，别一直拿个废票去请求
+    if (e?.status === 401 || e?.status === 403) {
+      logoutAccount()
+      return null
+    }
     return userName
   }
+}
+
+/** fetch 没有超时参数，卡住的 TCP 会一直挂着，得自己兜。 */
+const REQ_TIMEOUT = 12000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      reject(new Error("请求超时"))
+    }, ms)
+    p.then((v) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve(v)
+    }).catch((e) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      reject(e)
+    })
+  })
 }
 
 /** 拿不到就自动换下一路，成功的那一路会被记住。 */
@@ -135,13 +207,20 @@ async function apiFetch(path: string): Promise<any> {
     const headers: Record<string, string> = { Accept: "application/json" }
     if (token != null) headers.Authorization = "Bearer " + token
     try {
-      const res = await fetch(API_HOSTS[i] + path, { headers })
-      if (!res.ok) throw new Error("HTTP " + res.status)
-      const json = await res.json()
+      const res = await withTimeout(fetch(API_HOSTS[i] + path, { headers }), REQ_TIMEOUT)
+      if (!res.ok) {
+        const err: any = new Error("HTTP " + res.status)
+        err.status = res.status
+        // 4xx 是确定性的，换一路也是同一个答案，白白多等三倍
+        if (res.status >= 400 && res.status < 500) err.permanent = true
+        throw err
+      }
+      const json = await withTimeout(res.json() as Promise<any>, REQ_TIMEOUT)
       if (i !== hostIdx) setApiHostIndex(i)
       return json
-    } catch (e) {
+    } catch (e: any) {
       lastErr = e
+      if (e?.permanent === true) break
     }
   }
   throw lastErr ?? new Error("连不上服务器，检查一下网络")
@@ -361,9 +440,9 @@ export function pickSubtitle(nodes: TrackNode[], track: TrackNode): TrackNode | 
 export async function fetchText(url: string): Promise<string> {
   const headers: Record<string, string> = {}
   if (token != null) headers["Authorization"] = "Bearer " + token
-  const res = await fetch(url, { headers })
+  const res = await withTimeout(fetch(url, { headers }), REQ_TIMEOUT)
   if (!res.ok) throw new Error("HTTP " + res.status)
-  return await res.text()
+  return await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
 }
 
 export function formatDuration(sec: number): string {

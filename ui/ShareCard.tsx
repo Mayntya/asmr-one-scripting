@@ -145,7 +145,7 @@ function ShareCardClassic({
                 startPoint: "topLeading",
                 endPoint: "bottomTrailing",
               }}
-              clipShape="circle"
+              clipShape={shape(13)}
             >
               <Text font="caption2" fontWeight="bold" foregroundStyle="#FFFFFF">
                 A

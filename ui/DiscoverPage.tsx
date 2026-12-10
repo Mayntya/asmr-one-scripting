@@ -33,7 +33,7 @@ import {
 import type { ThemeSet } from "./HomeSections"
 import { PosterCard } from "./Poster"
 import { WorkRowBig } from "./WorkRowBig"
-import { SectionLabel } from "./parts"
+import { EmptyState, SectionLabel } from "./parts"
 import { WikiShelf } from "./WikiPages"
 
 const PAGE_SIZE = 20
@@ -83,6 +83,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   const [fresh, setFresh] = useState<Work[]>([])
   const [best, setBest] = useState<Work[]>([])
   const [themes, setThemes] = useState<ThemeSet[]>([])
+  const [homeFail, setHomeFail] = useState(false)
 
   const load = async (kw: string, o: SortKey, p: number) => {
     const mine = ++searchSeq
@@ -104,6 +105,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
 
   const loadHome = async () => {
     const themeP = pickThemes(3)
+    setHomeFail(false)
     try {
       const [dl, rel, rt] = await Promise.all([
         searchWorks("", 1, "dl_count", 100),
@@ -115,7 +117,9 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
       setBest(topRated(rt.works))
       const picked = await themeP
       if (picked.length > 0) setThemes(picked)
-    } catch {}
+    } catch {
+      setHomeFail(true)
+    }
   }
 
   useEffect(() => {
@@ -259,6 +263,24 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
           </VStack>
         ) : null}
 
+        {homeFail ? (
+          <HStack
+            spacing={8}
+            padding={{ horizontal: 12, vertical: 9 }}
+            frame={{ maxWidth: Infinity }}
+            background={T.card}
+            clipShape={shape(12)}
+            contentShape="rect"
+            onTapGesture={() => loadHome()}
+          >
+            <Image systemName="arrow.clockwise" font="caption" foregroundStyle={T.sub} />
+            <Text font="caption" foregroundStyle={T.sub} lineLimit={1}>
+              首页推荐没拉到，点这里重试
+            </Text>
+            <Spacer />
+          </HStack>
+        ) : null}
+
         <HStack spacing={8} frame={{ maxWidth: Infinity }}>
           {ORDERS.map((o) => (
             <Text
@@ -289,6 +311,13 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
             <WorkRowBig work={w} />
           ))}
         </VStack>
+
+        {!loading && works.length === 0 && error == null ? (
+          <EmptyState
+            icon="magnifyingglass"
+            text={keyword.length > 0 ? `没搜到“${keyword}”，换个词或去掉符号试试。` : "暂时没拉到作品，下拉再试一次。"}
+          />
+        ) : null}
 
         {loading ? (
           <HStack spacing={8} alignment="center" padding={{ vertical: 10 }}>

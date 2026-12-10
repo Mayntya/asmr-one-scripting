@@ -70,31 +70,6 @@ export function SectionLabel({ text, right }: { text: string; right?: string }) 
   )
 }
 
-export function Stat({ value, label }: { value: string; label: string }) {
-  const T = usePalette()
-  return (
-    <VStack alignment="leading" spacing={1} frame={{ maxWidth: Infinity }}>
-      <Text font="title" fontWeight="bold" foregroundStyle={T.accentText}>
-        {value}
-      </Text>
-      <Text font="caption2" foregroundStyle={T.faint}>
-        {label}
-      </Text>
-    </VStack>
-  )
-}
-
-export function Meter({ ratio, height = 3 }: { ratio: number; height?: number }) {
-  const T = usePalette()
-  const w = Math.max(0, Math.min(1, ratio))
-  return (
-    <HStack spacing={0} frame={{ maxWidth: Infinity }}>
-      <Rectangle fill={T.accentText} frame={{ width: Math.max(1, 300 * w), height }} clipShape="capsule" />
-      <Rectangle fill={T.rowBgHi} frame={{ maxWidth: "infinity", height }} clipShape="capsule" />
-    </HStack>
-  )
-}
-
 export function Badge({ n, hot }: { n: number; hot?: boolean }) {
   const T = usePalette()
   const on = hot === true || n <= 3
