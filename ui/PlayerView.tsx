@@ -273,17 +273,21 @@ export function MiniPlayer() {
             onTapGesture={() => player.next()}
           />
         </HStack>
-        <GeometryReader frame={{ maxWidth: "infinity", height: 2 }}>
-          {(proxy) => {
-            const barW = Math.max(40, proxy.size.width)
-            return (
-              <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
-                <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
-                <Spacer />
-              </HStack>
-            )
-          }}
-        </GeometryReader>
+        {/* GeometryReader 本身是贪心的：直接放进 VStack 会把整条迷你播放器撑满全屏（iPhone 上盖住首页）。
+            必须像 StatsPage.RatioBar 那样先给一个固定高度的 VStack，再让 GeometryReader 填在里面。 */}
+        <VStack spacing={0} frame={{ maxWidth: Infinity, height: 2 }}>
+          <GeometryReader>
+            {(proxy) => {
+              const barW = Math.max(40, proxy.size.width)
+              return (
+                <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
+                  <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
+                  <Spacer />
+                </HStack>
+              )
+            }}
+          </GeometryReader>
+        </VStack>
       </VStack>
     </VStack>
   )
@@ -305,37 +309,40 @@ function Scrubber({
   const pct = dragging == null ? base : dragging
   const h = dragging == null ? 4 : 8
 
+  // 同上：GeometryReader 得塞进固定高度的 VStack 里，裸放会抢走整屏高度
   return (
-    <GeometryReader frame={{ maxWidth: "infinity", height: 24 }}>
-      {(proxy) => {
-        const barW = Math.max(60, proxy.size.width)
-        const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
-        const fillW = Math.max(2, barW * pct)
-        return (
-          <ZStack
-            frame={{ width: barW, height: 24 }}
-            contentShape="rect"
-            gesture={DragGesture({ minDistance: 0 })
-              .onChanged((d) => setDragging(clamp(d.location.x)))
-              .onEnded((d) => {
-                onSeek(clamp(d.location.x) * duration)
-                setDragging(null)
-              })}
-          >
-            <HStack
-              spacing={0}
-              frame={{ width: barW, height: h }}
-              background={ON.track}
-              clipShape="capsule"
-              animation={{ animation: Animation.easeOut(0.18), value: h }}
+    <VStack spacing={0} frame={{ maxWidth: Infinity, height: 24 }}>
+      <GeometryReader>
+        {(proxy) => {
+          const barW = Math.max(60, proxy.size.width)
+          const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
+          const fillW = Math.max(2, barW * pct)
+          return (
+            <ZStack
+              frame={{ width: barW, height: 24 }}
+              contentShape="rect"
+              gesture={DragGesture({ minDistance: 0 })
+                .onChanged((d) => setDragging(clamp(d.location.x)))
+                .onEnded((d) => {
+                  onSeek(clamp(d.location.x) * duration)
+                  setDragging(null)
+                })}
             >
-              <Rectangle fill={ON.text} frame={{ width: fillW, height: h }} clipShape="capsule" />
-              <Spacer />
-            </HStack>
-          </ZStack>
-        )
-      }}
-    </GeometryReader>
+              <HStack
+                spacing={0}
+                frame={{ width: barW, height: h }}
+                background={ON.track}
+                clipShape="capsule"
+                animation={{ animation: Animation.easeOut(0.18), value: h }}
+              >
+                <Rectangle fill={ON.text} frame={{ width: fillW, height: h }} clipShape="capsule" />
+                <Spacer />
+              </HStack>
+            </ZStack>
+          )
+        }}
+      </GeometryReader>
+    </VStack>
   )
 }
 

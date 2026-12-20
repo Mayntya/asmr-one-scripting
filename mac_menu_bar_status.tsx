@@ -1,6 +1,7 @@
 // Mac 菜单栏小控制条：跟着 ASMR One 主脚本的心跳走。
 // 数据走 Storage 共享域（asmr.mac.now / asmr.mac.cmd），见 lib/macbridge.ts。
 // 用法：Mac App → 工具 → 脚本集成 → 菜单栏脚本，把这个项目放进一个槽位。
+// @ts-ignore MacMenuBar / MacMenuBarStatus 只在 Mac 版的 scripting 模块里有导出，iPhone 上的 dts 会报导不存；运行时只在 Mac 菜单栏脚本里跑
 import { Button, HStack, MacMenuBar, MacMenuBarStatus, Text, VStack, useEffect, useState } from "scripting"
 
 type Now = {

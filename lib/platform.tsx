@@ -3,7 +3,7 @@ import { Device, Navigation, VStack } from "scripting"
 /** 在原生 Mac App 里运行为 true；iPhone / iPad 上为 false。 */
 export const isMac: boolean = (() => {
   try {
-    return Device.isMac === true
+    return (Device as any).isMac === true
   } catch {
     return false
   }
