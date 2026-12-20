@@ -1,6 +1,6 @@
 {
-  "version": "2.3.1",
+  "version": "2.3.2",
   "date": "2026-12-20",
-  "notes": "修复 iOS 端迷你播放器被撑满全屏：GeometryReader 改为固定高度容器内测量 · macOS 适配不变",
+  "notes": "首页「新作速递」等板块改用收录日（create_date）排序，新上架的作品不用等到发售日才会出现",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

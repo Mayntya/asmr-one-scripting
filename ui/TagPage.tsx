@@ -10,7 +10,7 @@ import { WorkCard } from "./WorkCard"
 const PAGE_SIZE = 20
 
 const ORDERS: { key: SortKey; label: string }[] = [
-  { key: "release", label: "最新" },
+  { key: "new", label: "最新" },
   { key: "dl_count", label: "最热" },
   { key: "rating", label: "评分" },
 ]
@@ -38,7 +38,7 @@ function LikeButton({ kind, value }: { kind: TagKind; value: string }) {
 
 export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
   const T = usePalette()
-  const [order, setOrder] = useState<SortKey>("release")
+  const [order, setOrder] = useState<SortKey>("new")
   const [works, setWorks] = useState<Work[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -69,7 +69,7 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
   }
 
   useEffect(() => {
-    load(1, "release")
+    load(1, "new")
   }, [])
 
   return (

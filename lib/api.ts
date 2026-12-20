@@ -273,10 +273,13 @@ export interface SearchResult {
   page: number
 }
 
-export type SortKey = "release" | "dl_count" | "rating"
+/** `new` = 站点自己的「最新」（收录日 create_date）：新作往往先上架、后发售，两者能差好几周；
+ *  之前首页池子用 release，结果新上架的条目一直进不来。 */
+export type SortKey = "new" | "release" | "dl_count" | "rating"
 
 /** 服务端排序字段。`rating` 前端叫这个名字，线上只认 `rate_average_2dp`（传 rating 返回 0 条）。 */
 const ORDER_WIRE: Record<SortKey, string> = {
+  new: "create_date",
   release: "release",
   dl_count: "dl_count",
   rating: "rate_average_2dp",
@@ -299,7 +302,7 @@ function emitWorks(list: Work[]) {
 export async function searchWorks(
   keyword: string,
   page: number,
-  order: SortKey = "release",
+  order: SortKey = "new",
   pageSize = 20
 ): Promise<SearchResult> {
   const kw = keyword.trim()

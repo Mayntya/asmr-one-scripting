@@ -44,7 +44,7 @@ const PAGE_SIZE = 20
 /** 评分要扣样本：1 条 5 分不算神作，100 条 4.8 才算。 */
 const rateScore = (w: Work) => w.rate - 4 / (w.rateCount + 4)
 
-/** 「新作速递」：最新那批里评分最高的（站方不一定真有本周的货，不按绝对日期卡）。 */
+/** 「新作速递」：最新收录那批里评分最高的（站方不一定真有本周的货，不按绝对日期卡）。 */
 function newBest(recent: Work[], fallback: Work[]): Work[] {
   const cand = recent
     .slice()
@@ -61,7 +61,7 @@ function topRated(list: Work[]): Work[] {
 }
 
 const ORDERS: { key: SortKey; label: string }[] = [
-  { key: "release", label: "最新" },
+  { key: "new", label: "最新" },
   { key: "dl_count", label: "热门" },
   { key: "rating", label: "评分" },
 ]
@@ -74,7 +74,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   const T = usePalette()
   const [input, setInput] = useState("")
   const [keyword, setKeyword] = useState("")
-  const [order, setOrder] = useState<SortKey>("release")
+  const [order, setOrder] = useState<SortKey>("new")
   const [works, setWorks] = useState<Work[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -111,9 +111,10 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
     const themeP = pickThemes(isMac ? 5 : 3)
     setHomeFail(false)
     try {
-      // 热门榜取“最新 100 部里下载最多的”，全时段榜是 2019 年那批老常青树，永远不动
+      // 首页的池子跟站方默认的「最新」一致：按收录日 create_date 取最新 100 部。
+      // 以前用 release（发售日）排，新上架的作品要等发售日才排到前面，新作速递就一直卡在同一批。
       const [rel, rt] = await Promise.all([
-        searchWorks("", 1, "release", 100),
+        searchWorks("", 1, "new", 100),
         searchWorks("", 1, "rating", 30),
       ])
       setPool(rel.works)
@@ -127,7 +128,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     loadHome()
-    load("", "release", 1)
+    load("", "new", 1)
   }, [])
 
   const submit = (kw: string) => {
