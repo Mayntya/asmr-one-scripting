@@ -1,6 +1,6 @@
 # 🎧 ASMR One
 
-asmr.one 的 iOS 客户端，用 [Scripting](https://scripting.fun) 写的纯 TypeScript。界面照着 Apple Music / Podcasts 的路子来，Liquid Glass 打底。
+asmr.one 客户端，用 [Scripting](https://scripting.fun) 写的纯 TypeScript。界面照着 Apple Music / Podcasts 的路子来，Liquid Glass 打底。iPhone / iPad 和 **macOS 版 Scripting** 都能跑。
 
 ## 📦 装
 
@@ -81,6 +81,21 @@ App 自己把包拉下来装好。这条链接永久有效，以后更新也是�
 
 启动时悄悄对一次版本（6 小时内不重复问），有新版本就在浏览页顶上挂一条，点「更新」直接走 Scripting 的导入流程；不想要就点 ✕。「我的 → 检查更新」也能手动来一次。
 
+## 🖥 macOS
+
+Mac 上不是把 iPhone 界面放大，而是另走一条桌面布局：
+
+- **侧栏导航**：四个 Tab 在左边侧栏。原生 `sidebarAdaptable` 只能整列图标+文字，收不成图标轨道，所以 Mac 用自绘侧栏（图标+文字，选中项高亮、hover 有底色）；左下角点「收起侧栏」后只留图标（窄轨 68pt），内容区跟着变宽，状态会记住
+- **整体字号放大**：桌面窗口离眼睛远，Mac 根视图挂了 `dynamicTypeSize="xxLarge"`，文字和 SF Symbols 图标跟着放大一级（包括弹出来的模态页、侧栏、主题卡）；iPhone 不动
+- **多列网格**：列表页按窗口宽度自适应列数
+- **浏览页专题**：手机上是一张 528 宽的大卡横滑；Mac 上照样**一排横滑**，但一次拿 **5 组**主题（`pickThemes(isMac ? 5 : 3)`），按页宽排（窗宽 736 时一排 2 张），每张略窄 42pt 露出下一张的边当滚动提示；框内小作品图按宽度排满
+- **窗口尺寸**：默认开 1180 × 820，弹出页都在当前窗里，不弹一屏一个新窗口
+- **关闭窗口不等于退出**：红叉 / ⌘W 只最小化，继续放歌；点 Dock 回来
+- **键盘快捷键**（播放页）：空格 播放/暂停，⌘← / ⌘→ 上下一首，⌥⌘← / ⌥⌘→ 快退快进 15 秒
+- **菜单栏小播放器**：`mac_menu_bar_status.tsx`，在「工具 → 脚本集成 → 菜单栏脚本」里加一次，之后菜单栏常驻当前曲目，点开有上一首 / 播放 / 下一首
+- 分享卡片直接存到「下载文件夹」（Mac 没有相册）
+- 检查更新在 Mac 上直接打开发布页
+
 ---
 
 ## 🔧 代码
@@ -99,6 +114,9 @@ lib/wiki.ts       J-ASMR Wiki 专题
 lib/lrc.ts        字幕解析
 lib/update.ts     版本比对与跳转导入
 ui/               页面，一个文件一屏
+lib/platform.tsx  isMac 判定、Mac 安全模态、窗口宽度
+lib/macbridge.ts  主程序 ↔ 菜单栏播放器的共享域通信
+mac_menu_bar_status.tsx  菜单栏脚本（Mac）
 ```
 
 接口只连 asmr.one 和它的几个镜像，没有第二个数据源。本机数据两个地方：`Documents/asmr-library.json`（收藏、历史、统计）和 App Group 里的 `asmr-offline/`（离线音频）。删掉只丢记录和缓存，不影响账号。

@@ -15,6 +15,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
+import { present } from "../lib/platform"
 import { flattenAudio, formatDuration, getTracks } from "../lib/api"
 import type { HistoryItem, LikedItem, LikeKind } from "../lib/store"
 import { library } from "../lib/store"
@@ -212,7 +213,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
     if (busy !== 0) return
     const cur = player.state.work
     if (cur != null && cur.id === h.work.id) {
-      Navigation.present({ element: <PlayerPage /> })
+      present({ element: <PlayerPage /> })
       return
     }
     setBusy(h.work.id)
@@ -220,15 +221,15 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
       const nodes = await getTracks(h.work.id)
       const audio = flattenAudio(nodes)
       if (audio.length === 0) {
-        Navigation.present({ element: <WorkDetail work={h.work} /> })
+        present({ element: <WorkDetail work={h.work} /> })
         return
       }
       const found = h.trackKey != null ? audio.findIndex((t) => t.key === h.trackKey) : -1
       const i = found >= 0 ? found : Math.min(Math.max(h.index ?? 0, 0), audio.length - 1)
       player.playList(h.work, audio, i, nodes)
-      Navigation.present({ element: <PlayerPage /> })
+      present({ element: <PlayerPage /> })
     } catch {
-      Navigation.present({ element: <WorkDetail work={h.work} /> })
+      present({ element: <WorkDetail work={h.work} /> })
     } finally {
       setBusy(0)
     }
@@ -288,7 +289,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
                             />
                             <Button
                               title="查看详情"
-                              action={() => Navigation.present({ element: <WorkDetail work={h.work} /> })}
+                              action={() => present({ element: <WorkDetail work={h.work} /> })}
                             />
                             <Button
                               title="删除记录"

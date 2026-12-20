@@ -1,4 +1,5 @@
 import { Group, Navigation, Rectangle, ScrollView, Text, VStack, ZStack, useEffect, useState } from "scripting"
+import { present } from "../lib/platform"
 import { library } from "../lib/store"
 import { fmtHM, totals } from "../lib/stats"
 import { shape, usePalette } from "../lib/theme"
@@ -170,7 +171,7 @@ export function StoragePage() {
                 value={fmtBytes(w.bytes)}
                 chevron
                 last={i === offWorks.length - 1}
-                onTap={() => Navigation.present({ element: <OfflineWorkPage workId={w.id} /> })}
+                onTap={() => present({ element: <OfflineWorkPage workId={w.id} /> })}
               />
             ))}
           </ListCard>

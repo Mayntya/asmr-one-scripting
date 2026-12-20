@@ -1,6 +1,6 @@
 {
-  "version": "2.2.0",
-  "date": "2026-12-10",
-  "notes": "启动检查更新 · 下载队列落盘可续 · 清理死代码",
+  "version": "2.3.0",
+  "date": "2026-12-20",
+  "notes": "适配 macOS：桌面多列布局与侧栏导航 · 键盘快捷键 · 菜单栏小播放器 · 关闭窗口继续播放 · 分享卡片存下载文件夹",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

@@ -1,4 +1,5 @@
 import { HStack, Image, Navigation, Rectangle, ScrollView, Text, VStack, ZStack, useEffect, useState } from "scripting"
+import { present } from "../lib/platform"
 import { flattenAudio, formatDuration } from "../lib/api"
 import type { Work } from "../lib/api"
 import { fmtBytes, offlineNodes, offlineOf, removeOffline, removeTrack, subscribeOffline } from "../lib/downloads"
@@ -98,7 +99,7 @@ export function OfflineWorkPage({ workId }: { workId: number }) {
                 const audio = flattenAudio(offlineNodes(workId))
                 if (audio.length === 0) return
                 player.playList(workOf(w), audio, 0)
-                Navigation.present({ element: <PlayerPage /> })
+                present({ element: <PlayerPage /> })
               }}
             />
           </ListCard>

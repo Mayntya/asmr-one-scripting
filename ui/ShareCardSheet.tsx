@@ -16,6 +16,7 @@ import {
 } from "scripting"
 import type { Color } from "scripting"
 import type { Work } from "../lib/api"
+import { isMac } from "../lib/platform"
 import { usePalette } from "../lib/theme"
 import type { CardVariant } from "./ShareCard"
 import { ShareCard } from "./ShareCard"
@@ -52,6 +53,15 @@ export function ShareCardSheet({ work }: { work: Work }) {
     setMsg(null)
     try {
       const data = await ImageRenderer.toPNGData(card(), { scale: 3, opaque: true })
+      if (isMac) {
+        // Mac 上没相册这回事，直接落到下载文件夹
+        const dir = (FileManager as any).downloadsDirectory ?? FileManager.documentsDirectory
+        const path = `${dir}/RJ${work.id}.png`
+        await FileManager.writeAsData(path, data)
+        setMsg(`已存到 ${path}`)
+        setBusy(false)
+        return
+      }
       const ok = await Photos.savePhoto(data, { fileName: `RJ${work.id}.png` })
       setMsg(ok ? "存进相册了" : "没存成，去设置里看看相册权限")
     } catch {
@@ -139,7 +149,7 @@ export function ShareCardSheet({ work }: { work: Work }) {
 
         <HStack spacing={10} padding={{ horizontal: 16, bottom: 12 }} frame={{ maxWidth: Infinity }}>
           <Pill
-            label="保存图片"
+            label={isMac ? "保存到下载文件夹" : "保存图片"}
             bg={T.accent}
             text={T.onAccent}
             disabled={busy}

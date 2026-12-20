@@ -2,6 +2,7 @@ import { Device, HStack, Image, NavigationLink, Rectangle, ScrollView, Spacer, T
 import { searchWorks, type Work } from "../lib/api"
 import { loadMesh, meshFor, type Mesh } from "../lib/artwork"
 import { circleTone, cvTone, tagTone, toneColors } from "../lib/palette"
+import { isMac } from "../lib/platform"
 import { shape, usePalette } from "../lib/theme"
 import { TagPage } from "./TagPage"
 import { WorkDetail } from "./WorkDetail"
@@ -276,8 +277,145 @@ export function ThemeBanner({ theme, works, width }: { theme: ThemeDef; works: W
 
 const RAIL_GAP = 12
 
+/* Mac 上屏幕太宽，手机那张 528 宽的卡片两边会空一大片：改成按宽度平铺的多个主题方块。 */
+export const MAC_TILE_H = 282
+const MAC_HERO_H = 160
+const MAC_MINI_H = 72
+const MAC_MINI_GAP = 8
+
+export function MacThemeTile({ set, width }: { set: ThemeSet; width: number }) {
+  const T = usePalette()
+  const { theme, works } = set
+  const hero = works[0]
+  const heroUrl = hero == null ? "" : hero.cover || hero.thumb
+  const [mesh, setMesh] = useState<Mesh>(() => meshFor(heroUrl))
+
+  useEffect(() => {
+    let alive = true
+    setMesh(meshFor(heroUrl))
+    loadMesh(heroUrl).then((m) => {
+      if (alive) setMesh(m)
+    })
+    return () => {
+      alive = false
+    }
+  }, [heroUrl])
+
+  // 小图按可用宽度排满：宽度够就多摆几张，不够就缩宽（高度固定）
+  const inner = Math.max(120, width - 20)
+  const maxCount = Math.max(1, works.length - 1)
+  const want = Math.floor((inner + MAC_MINI_GAP) / 96)
+  const count = Math.max(1, Math.min(maxCount, Math.max(3, want)))
+  const shown = works.slice(1, 1 + count)
+  const miniW = Math.floor((inner - (count - 1) * MAC_MINI_GAP) / count)
+
+  return (
+    <ZStack
+      frame={{ width, height: MAC_TILE_H }}
+      background={T.card}
+      mask={<Rectangle fill="#FFFFFF" clipShape={shape(22)} />}
+      alignment="top"
+    >
+      <Rectangle fill={mesh[0] as `#${string}`} frame={{ maxWidth: Infinity, maxHeight: Infinity }} />
+      <VStack spacing={0} frame={{ width, height: MAC_TILE_H, alignment: "top" }}>
+        <NavigationLink destination={<TagPage kind="tag" value={theme.sub} />} buttonStyle="plain">
+          <ZStack
+            frame={{ width, height: MAC_HERO_H }}
+            mask={<Rectangle fill="#FFFFFF" />}
+            alignment="bottomLeading"
+          >
+            {heroUrl.length > 0 ? (
+              <Image
+                imageUrl={heroUrl}
+                resizable
+                scaleToFill
+                aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+                frame={{ width, height: MAC_HERO_H }}
+                placeholder={<Rectangle fill={T.rowBgHi} frame={{ width, height: MAC_HERO_H }} />}
+              />
+            ) : (
+              <Rectangle fill={T.rowBgHi} frame={{ width, height: MAC_HERO_H }} />
+            )}
+            <Rectangle
+              fill={{
+                colors: ["rgba(0,0,0,0.08)", "rgba(0,0,0,0.46)", "rgba(0,0,0,0.92)"],
+                startPoint: "top",
+                endPoint: "bottom",
+              }}
+            />
+            <VStack
+              alignment="leading"
+              spacing={2}
+              padding={{ horizontal: 14, bottom: 11 }}
+              frame={{ width, alignment: "leading" }}
+            >
+              <Text font="caption2" fontWeight="semibold" foregroundStyle="rgba(255,255,255,0.85)">
+                {`主题 · ${theme.sub}`}
+              </Text>
+              <Text font="title3" fontWeight="bold" foregroundStyle="#FFFFFF">
+                {`${theme.title}特集`}
+              </Text>
+            </VStack>
+          </ZStack>
+        </NavigationLink>
+
+        <VStack spacing={0} padding={{ horizontal: 10, top: 10, bottom: 0 }} frame={{ width, alignment: "leading" }}>
+          <ScrollView axes="horizontal" frame={{ height: MAC_MINI_H + 32 }} mask={<Rectangle fill="#FFFFFF" />}>
+            <HStack spacing={MAC_MINI_GAP} frame={{ alignment: "leading" }}>
+              {shown.map((w) => (
+                <NavigationLink key={w.id} destination={<WorkDetail work={w} />} buttonStyle="plain">
+                  <VStack alignment="leading" spacing={4} frame={{ width: miniW }}>
+                    <Image
+                      imageUrl={w.cover || w.thumb}
+                      resizable
+                      scaleToFill
+                      aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+                      frame={{ width: miniW, height: MAC_MINI_H }}
+                      clipShape={shape(8)}
+                      mask={<Rectangle fill="#FFFFFF" clipShape={shape(8)} />}
+                      placeholder={<Rectangle fill="rgba(0,0,0,0.28)" frame={{ width: miniW, height: MAC_MINI_H }} />}
+                    />
+                    <Text
+                      font="caption2"
+                      foregroundStyle="rgba(255,255,255,0.9)"
+                      lineLimit={1}
+                      multilineTextAlignment="leading"
+                      frame={{ width: miniW, alignment: "leading" }}
+                    >
+                      {w.vas[0] ?? w.circle}
+                    </Text>
+                  </VStack>
+                </NavigationLink>
+              ))}
+            </HStack>
+          </ScrollView>
+        </VStack>
+      </VStack>
+    </ZStack>
+  )
+}
+
 /** 横向一排：完整显示一组，右侧露出下一组的边。 */
-export function ThemeRail({ sets }: { sets: ThemeSet[] }) {
+export function ThemeRail({ sets, maxWidth }: { sets: ThemeSet[]; maxWidth?: number }) {
+  if (isMac && maxWidth != null) {
+    // 宽度从页面几何拿（ScrollView 里的 GeometryReader 拿不到真宽度）
+    const W = Math.max(300, maxWidth)
+    const per = Math.max(1, Math.floor((W + RAIL_GAP) / (300 + RAIL_GAP)))
+    const cols = Math.min(sets.length, per)
+    // 比满铺略窄一点，右侧露下一张的边，提示还能横着滑
+    const PEEK = sets.length > cols ? 42 : 0
+    const tileW = Math.floor((W - (cols - 1) * RAIL_GAP) / cols) - PEEK
+    return (
+      <ScrollView axes="horizontal" frame={{ width: W, height: MAC_TILE_H }}>
+        <HStack spacing={RAIL_GAP} frame={{ height: MAC_TILE_H, alignment: "topLeading" }}>
+          {sets.map((s) => (
+            <MacThemeTile key={s.theme.title} set={s} width={tileW} />
+          ))}
+        </HStack>
+      </ScrollView>
+    )
+  }
+
   const full = Math.min(Device.screen.width, 560) - 32
   const cardW = full - 40
   const miniW = Math.floor((cardW - 20) * 0.38)

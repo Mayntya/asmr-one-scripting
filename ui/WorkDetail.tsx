@@ -14,6 +14,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
+import { present } from "../lib/platform"
 import type { TrackNode, Work } from "../lib/api"
 import { flattenAudio, formatDuration, getTracks } from "../lib/api"
 import { library } from "../lib/store"
@@ -112,7 +113,7 @@ export function WorkDetail({ work }: { work: Work }) {
 
   /** 详情页只摆得下前几条，剩下的点 +N 开个单子看全。 */
   const openAll = (kind: TagKind, values: string[]) =>
-    Navigation.present({
+    present({
       element: (
         <AllListSheet
           title={kind === "cv" ? "全部 CV" : "全部标签"}
@@ -126,7 +127,7 @@ export function WorkDetail({ work }: { work: Work }) {
   const play = (track: TrackNode) => {
     const idx = audio.findIndex((a) => a.key === track.key)
     player.playList(work, audio, idx < 0 ? 0 : idx, tracks)
-    Navigation.present({ element: <PlayerPage /> })
+    present({ element: <PlayerPage /> })
   }
 
   const onTrackChip = (t: TrackNode) => {
@@ -165,7 +166,7 @@ export function WorkDetail({ work }: { work: Work }) {
       setAsk("cancel")
       return
     }
-    if (audio.length > 0) Navigation.present({ element: <DownloadSheet work={work} tracks={tracks} /> })
+    if (audio.length > 0) present({ element: <DownloadSheet work={work} tracks={tracks} /> })
   }
 
   return (
@@ -210,7 +211,7 @@ export function WorkDetail({ work }: { work: Work }) {
             onTapGesture={() => {
               if (audio.length === 0) return
               player.playList(work, audio, 0, tracks)
-              Navigation.present({ element: <PlayerPage /> })
+              present({ element: <PlayerPage /> })
             }}
           >
             <Image systemName="play.fill" font="subheadline" fontWeight="bold" foregroundStyle={T.onAccent} />
@@ -235,7 +236,7 @@ export function WorkDetail({ work }: { work: Work }) {
             frame={{ width: 52, height: 52 }}
             mask={<Rectangle fill="#FFFFFF" clipShape={shape(26)} />}
             contentShape="circle"
-            onTapGesture={() => Navigation.present({ element: <ShareCardSheet work={work} /> })}
+            onTapGesture={() => present({ element: <ShareCardSheet work={work} /> })}
           >
             <Rectangle fill={T.veil} frame={{ width: 52, height: 52 }} clipShape={shape(26)} />
             <Image systemName="square.and.arrow.up" font="body" foregroundStyle={T.text} />

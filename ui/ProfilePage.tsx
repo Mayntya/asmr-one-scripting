@@ -12,6 +12,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
+import { present } from "../lib/platform"
 import { library } from "../lib/store"
 import { authUser, onAuthChange } from "../lib/api"
 import { fmtHM, totals } from "../lib/stats"
@@ -107,7 +108,7 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
               chevron
               last
               onTap={() =>
-                Navigation.present({ element: <AppearanceSheet />, modalPresentationStyle: "pageSheet" })
+                present({ element: <AppearanceSheet />, modalPresentationStyle: "pageSheet" })
               }
             />
           </ListCard>

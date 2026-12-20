@@ -233,11 +233,18 @@ export function skipVersion() {
  */
 export async function openUpdate(): Promise<boolean> {
   const target = latest?.download ?? PKG_URL
+  // Mac 上用浏览器打开发布页（scripting:// 方案不一定有处理器）
+  let mac = false
   try {
-    const scheme = Script.createImportScriptsURLScheme([target])
-    const ok = await Safari.openURL(scheme)
-    if (ok) return true
+    mac = (Device as any)?.isMac === true
   } catch {}
+  if (!mac) {
+    try {
+      const scheme = Script.createImportScriptsURLScheme([target])
+      const ok = await Safari.openURL(scheme)
+      if (ok) return true
+    } catch {}
+  }
   try {
     return await Safari.openURL(PAGE_URL)
   } catch {

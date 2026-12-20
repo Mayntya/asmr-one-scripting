@@ -1,7 +1,9 @@
 import {
   Button,
+  GeometryReader,
   HStack,
   Image,
+  LazyVGrid,
   ProgressView,
   Rectangle,
   ScrollView,
@@ -16,6 +18,7 @@ import {
 import type { SortKey, Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
 import { shape, usePalette } from "../lib/theme"
+import { isMac } from "../lib/platform"
 import {
   CIRCLE_H,
   CV_H,
@@ -81,7 +84,6 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   /** 每次打开换一批：主题和标签都按这个种子挑。 */
   const [seed] = useState(() => Math.floor(Math.random() * 1000000))
   const [pool, setPool] = useState<Work[]>([])
-  const [fresh, setFresh] = useState<Work[]>([])
   const [best, setBest] = useState<Work[]>([])
   const [themes, setThemes] = useState<ThemeSet[]>([])
   const [homeFail, setHomeFail] = useState(false)
@@ -105,16 +107,16 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   }
 
   const loadHome = async () => {
-    const themeP = pickThemes(3)
+    // Mac 大屏一排摆得好几张卡，3 个主题看着太空，多拿两组
+    const themeP = pickThemes(isMac ? 5 : 3)
     setHomeFail(false)
     try {
-      const [dl, rel, rt] = await Promise.all([
-        searchWorks("", 1, "dl_count", 100),
-        searchWorks("", 1, "release", 40),
+      // 热门榜取“最新 100 部里下载最多的”，全时段榜是 2019 年那批老常青树，永远不动
+      const [rel, rt] = await Promise.all([
+        searchWorks("", 1, "release", 100),
         searchWorks("", 1, "rating", 30),
       ])
-      setPool(dl.works)
-      setFresh(rel.works)
+      setPool(rel.works)
       setBest(topRated(rt.works))
       const picked = await themeP
       if (picked.length > 0) setThemes(picked)
@@ -146,7 +148,11 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
     }, 420)
   }
 
-  const hot = pool.slice(0, 12)
+  const fresh = pool.slice(0, 40)
+  const hot = pool
+    .slice()
+    .sort((a, b) => b.dlCount - a.dlCount)
+    .slice(0, 12)
   const cvs = rankNames(pool, "vas", 14)
   const circles = rankNames(pool, "circle", 10)
   const tags = seededSample(rankNames(pool, "tags", 40), 16, seed)
@@ -167,7 +173,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   )
 
   return (
-    <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
+    <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
+      {(proxy) => {
+        const pageW = Math.max(320, proxy.size.width)
+        const pageH = Math.max(240, proxy.size.height)
+        return (
+    <ZStack frame={{ width: pageW, height: pageH }} background={T.bg}>
       <Rectangle fill={T.bg} ignoresSafeArea />
       <ScrollView navigationBarVisibility="hidden">
         <VStack spacing={16} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
@@ -229,9 +240,9 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
 
         {keyword.length === 0 ? (
           <VStack spacing={24} frame={{ maxWidth: Infinity }}>
-            {hot.length > 0 ? row("热门", "按下载量", LANE_H, hot.map((w) => <LaneCard key={w.id} work={w} />)) : null}
+            {hot.length > 0 ? row("近期热门", "近期里按下载量", LANE_H, hot.map((w) => <LaneCard key={w.id} work={w} />)) : null}
 
-            {themes.length > 0 ? <ThemeRail sets={themes} /> : null}
+            {themes.length > 0 ? <ThemeRail sets={themes} maxWidth={pageW - 32} /> : null}
 
             <WikiShelf />
 
@@ -310,9 +321,16 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         </HStack>
 
         <VStack spacing={8} frame={{ maxWidth: Infinity }}>
-          {works.map((w) => (
-            <WorkRowBig work={w} />
-          ))}
+          {isMac ? (
+            // 宽屏：自适应列数，iPhone 上不会走到这里
+            <LazyVGrid columns={[{ size: { type: "adaptive", min: 360 }, spacing: 8 }]} spacing={8}>
+              {works.map((w) => (
+                <WorkRowBig work={w} />
+              ))}
+            </LazyVGrid>
+          ) : (
+            works.map((w) => <WorkRowBig work={w} />)
+          )}
         </VStack>
 
         {!loading && works.length === 0 && error == null ? (
@@ -358,5 +376,8 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         </VStack>
       </ScrollView>
     </ZStack>
+        )
+      }}
+    </GeometryReader>
   )
 }

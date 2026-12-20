@@ -1,6 +1,7 @@
 import {
-  Device,
+  Button,
   DragGesture,
+  GeometryReader,
   HStack,
   Image,
   Navigation,
@@ -14,6 +15,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
+import { present, isMac } from "../lib/platform"
 import type { PlayerState } from "../lib/player"
 import { player } from "../lib/player"
 import { cueIndexAt } from "../lib/lrc"
@@ -199,7 +201,6 @@ export function MiniPlayer() {
   if (work == null) return <VStack />
   const track = state.tracks[state.index]
   const pct = state.duration > 0 ? Math.min(1, state.time / state.duration) : 0
-  const barW = Device.screen.width - 24
 
   return (
     <VStack padding={{ horizontal: 12, bottom: 8 }} frame={{ maxWidth: Infinity }}>
@@ -216,7 +217,7 @@ export function MiniPlayer() {
           padding={{ horizontal: 10, vertical: 9 }}
           contentShape="rect"
           onTapGesture={() => {
-            Navigation.present({ element: <PlayerPage /> })
+            present({ element: <PlayerPage /> })
           }}
         >
           <Image
@@ -272,10 +273,17 @@ export function MiniPlayer() {
             onTapGesture={() => player.next()}
           />
         </HStack>
-        <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
-          <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
-          <Spacer />
-        </HStack>
+        <GeometryReader frame={{ maxWidth: "infinity", height: 2 }}>
+          {(proxy) => {
+            const barW = Math.max(40, proxy.size.width)
+            return (
+              <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
+                <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
+                <Spacer />
+              </HStack>
+            )
+          }}
+        </GeometryReader>
       </VStack>
     </VStack>
   )
@@ -293,35 +301,41 @@ function Scrubber({
 }) {
   const ON = useOn()
   const [dragging, setDragging] = useState<number | null>(null)
-  const barW = Device.screen.width - 44
   const base = duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0
   const pct = dragging == null ? base : dragging
   const h = dragging == null ? 4 : 8
-  const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
-  const fillW = Math.max(2, barW * pct)
 
   return (
-    <ZStack
-      frame={{ width: barW, height: 24 }}
-      contentShape="rect"
-      gesture={DragGesture({ minDistance: 0 })
-        .onChanged((d) => setDragging(clamp(d.location.x)))
-        .onEnded((d) => {
-          onSeek(clamp(d.location.x) * duration)
-          setDragging(null)
-        })}
-    >
-      <HStack
-        spacing={0}
-        frame={{ width: barW, height: h }}
-        background={ON.track}
-        clipShape="capsule"
-        animation={{ animation: Animation.easeOut(0.18), value: h }}
-      >
-        <Rectangle fill={ON.text} frame={{ width: fillW, height: h }} clipShape="capsule" />
-        <Spacer />
-      </HStack>
-    </ZStack>
+    <GeometryReader frame={{ maxWidth: "infinity", height: 24 }}>
+      {(proxy) => {
+        const barW = Math.max(60, proxy.size.width)
+        const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
+        const fillW = Math.max(2, barW * pct)
+        return (
+          <ZStack
+            frame={{ width: barW, height: 24 }}
+            contentShape="rect"
+            gesture={DragGesture({ minDistance: 0 })
+              .onChanged((d) => setDragging(clamp(d.location.x)))
+              .onEnded((d) => {
+                onSeek(clamp(d.location.x) * duration)
+                setDragging(null)
+              })}
+          >
+            <HStack
+              spacing={0}
+              frame={{ width: barW, height: h }}
+              background={ON.track}
+              clipShape="capsule"
+              animation={{ animation: Animation.easeOut(0.18), value: h }}
+            >
+              <Rectangle fill={ON.text} frame={{ width: fillW, height: h }} clipShape="capsule" />
+              <Spacer />
+            </HStack>
+          </ZStack>
+        )
+      }}
+    </GeometryReader>
   )
 }
 
@@ -419,7 +433,7 @@ export function PlayerPage() {
               padding={{ horizontal: 26, vertical: 2 }}
               contentShape="rect"
               onTapGesture={() =>
-                Navigation.present({
+                present({
                   element: (
                     <NavigationStack navigationTitle="" navigationBarTitleDisplayMode="inline">
                       <WorkDetail work={work} />
@@ -466,7 +480,8 @@ export function PlayerPage() {
           frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
           animation={{ animation: Animation.smooth({ duration: 0.32 }), value: subtitleOpen ? 1 : 0 }}
         >
-          <VStack spacing={20} padding={{ horizontal: 22, top: 12, bottom: 44 }} frame={{ maxWidth: Infinity }}>
+          <HStack spacing={0} frame={{ maxWidth: Infinity }} alignment="top">
+            <VStack spacing={20} padding={{ horizontal: 22, top: 12, bottom: 44 }} frame={{ maxWidth: 620 }}>
             <Image
               imageUrl={work.cover}
               resizable
@@ -525,7 +540,7 @@ export function PlayerPage() {
                 mask={<Rectangle fill="#FFFFFF" clipShape={shape(23)} />}
                 clipShape={shape(23)}
                 contentShape="circle"
-                onTapGesture={() => Navigation.present({ element: <QueuePage /> })}
+                onTapGesture={() => present({ element: <QueuePage /> })}
               />
             </HStack>
 
@@ -589,6 +604,47 @@ export function PlayerPage() {
                 onTapGesture={() => player.seek(Math.min(duration, state.time + 15))}
               />
             </HStack>
+
+            {isMac ? (
+              <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
+                <Button
+                  title="快退"
+                  systemImage="gobackward.15"
+                  controlSize="small"
+                  keyboardShortcut={{ key: "leftArrow", modifiers: ["option", "command"] }}
+                  action={() => player.seek(Math.max(0, state.time - 15))}
+                />
+                <Button
+                  title="上一首"
+                  systemImage="backward.fill"
+                  controlSize="small"
+                  keyboardShortcut={{ key: "leftArrow", modifiers: ["command"] }}
+                  action={() => player.prev()}
+                />
+                <Button
+                  title={state.playing ? "暂停" : "播放"}
+                  systemImage={state.playing ? "pause.fill" : "play.fill"}
+                  controlSize="small"
+                  keyboardShortcut={{ key: "space", modifiers: [] }}
+                  action={() => player.toggle()}
+                />
+                <Button
+                  title="下一首"
+                  systemImage="forward.fill"
+                  controlSize="small"
+                  keyboardShortcut={{ key: "rightArrow", modifiers: ["command"] }}
+                  action={() => player.next()}
+                />
+                <Button
+                  title="快进"
+                  systemImage="goforward.15"
+                  controlSize="small"
+                  keyboardShortcut={{ key: "rightArrow", modifiers: ["option", "command"] }}
+                  action={() => player.seek(Math.min(duration, state.time + 15))}
+                />
+                <Spacer />
+              </HStack>
+            ) : null}
 
             <HStack spacing={7} frame={{ maxWidth: Infinity }} alignment="center">
               <ToolChip text={`倍速 ${fmtRate(state.rate)}`} on={state.rate !== 1} onTap={() => setTool("rate")} />
@@ -695,6 +751,7 @@ export function PlayerPage() {
               </VStack>
             ) : null}
           </VStack>
+          </HStack>
         </ScrollView>
       </VStack>
 

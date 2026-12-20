@@ -1,9 +1,11 @@
-import { AppEvents, Label, Navigation, NavigationStack, Script, TabView, useEffect, useState } from "scripting"
+import { AppEvents, Button, HStack, Image, Label, Navigation, NavigationStack, Rectangle, Script, Spacer, Tab, TabView, Text, useEffect, useObservable, useState, VStack } from "scripting"
 import { player } from "./lib/player"
 import { refreshAccount } from "./lib/api"
 import { library } from "./lib/store"
 import { ensureUpdateCheck } from "./lib/update"
-import { usePalette, themeMode } from "./lib/theme"
+import { usePalette, themeMode, shape } from "./lib/theme"
+import { isMac, MAC_WIN_W, MAC_WIN_H } from "./lib/platform"
+import { macTick } from "./lib/macbridge"
 import type { ColorScheme } from "scripting"
 import { DiscoverPage } from "./ui/DiscoverPage"
 import { FavoritesPage, HistoryPage } from "./ui/LibraryPage"
@@ -15,13 +17,103 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /** App 重挂（modal 重建）时别把 tab 重置回首页。 */
 let currentTab = 0
 
+const TABS: { title: string; icon: string; render: (dismiss: () => void) => any }[] = [
+  { title: "浏览", icon: "square.grid.2x2", render: (dismiss) => <DiscoverPage onClose={dismiss} /> },
+  { title: "资料库", icon: "square.stack.fill", render: (dismiss) => <FavoritesPage onClose={dismiss} /> },
+  { title: "最近播放", icon: "clock", render: (dismiss) => <HistoryPage onClose={dismiss} /> },
+  { title: "我的", icon: "person.crop.circle", render: (dismiss) => <ProfilePage onClose={dismiss} /> },
+]
+
+/** Mac 侧栏收起状态，记上就不用在每次重开窗口时重收。 */
+const SIDEBAR_KEY = "asmr.mac.sidebar.collapsed"
+
+function loadCollapsed(): boolean {
+  try {
+    return Storage.get<boolean>(SIDEBAR_KEY) === true
+  } catch {
+    return false
+  }
+}
+
+/** 侧栏一行：展开时图标+文字，收起后只剩图标（浏览器侧栏那套）。 */
+function SideRow(props: { icon: string; title: string; selected: boolean; collapsed: boolean; onPick: () => void }) {
+  const T = usePalette()
+  const [hover, setHover] = useState(false)
+  const fg = props.selected ? T.accentText : T.sub
+  return (
+    <Button
+      action={props.onPick}
+      buttonStyle="plain"
+      accessibilityLabel={props.title}
+      help={props.title}
+      frame={{ maxWidth: Infinity }}
+    >
+      <HStack
+        spacing={10}
+        padding={{ horizontal: props.collapsed ? 0 : 10, vertical: 11 }}
+        frame={{ maxWidth: Infinity, alignment: props.collapsed ? "center" : "leading" }}
+        background={props.selected ? T.accentSoft : hover ? T.rowBg : undefined}
+        clipShape={shape(10)}
+        onHover={setHover}
+      >
+        <Image systemName={props.icon} font="subheadline" foregroundStyle={fg} frame={{ width: 24 }} />
+        {props.collapsed ? null : (
+          <Text
+            font="subheadline"
+            fontWeight={props.selected ? "semibold" : "regular"}
+            foregroundStyle={props.selected ? T.accentText : T.text}
+            lineLimit={1}
+          >
+            {props.title}
+          </Text>
+        )}
+      </HStack>
+    </Button>
+  )
+}
+
+/** 侧栏底部的收起/展开按钮。 */
+function SidebarToggle(props: { collapsed: boolean; onToggle: () => void }) {
+  const T = usePalette()
+  const [hover, setHover] = useState(false)
+  const label = props.collapsed ? "展开侧栏" : "收起侧栏"
+  return (
+    <Button action={props.onToggle} buttonStyle="plain" accessibilityLabel={label} help={label} frame={{ maxWidth: Infinity }}>
+      <HStack
+        spacing={9}
+        padding={{ horizontal: props.collapsed ? 0 : 10, vertical: 10 }}
+        frame={{ maxWidth: Infinity, alignment: props.collapsed ? "center" : "leading" }}
+        background={hover ? T.rowBg : undefined}
+        clipShape={shape(10)}
+        onHover={setHover}
+      >
+        <Image systemName="sidebar.left" font="footnote" foregroundStyle={T.sub} frame={{ width: 24 }} />
+        {props.collapsed ? null : (
+          <Text font="footnote" foregroundStyle={T.sub}>
+            {label}
+          </Text>
+        )}
+      </HStack>
+    </Button>
+  )
+}
+
 function App() {
   const T = usePalette()
   const [tab, setTab] = useState(currentTab)
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const sel = useObservable<number>(currentTab)
   const dismiss = Navigation.useDismiss()
   const forced = themeMode() === "system" ? undefined : (themeMode() as ColorScheme)
 
   useEffect(() => {
+    currentTab = sel.value
+    log("tab: " + sel.value)
+  }, [sel.value])
+
+  useEffect(() => {
+    // Mac 上没有后台保活这回事（BackgroundKeeper 恒为 idle），监听也白搭
+    if (isMac) return
     const onPhase = (phase: string) => {
       if (phase === "background") {
         player.keepAlive()
@@ -39,6 +131,59 @@ function App() {
     }
   }, [])
 
+  if (isMac) {
+    // Mac 侧栏自己画：原生 sidebarAdaptable 只能整列图标+文字，收不成只剩图标的轨道
+    // dynamicTypeSize 整体放大一级：桌面窗口离眼睛远，字号/图标小一号都嫌小
+    return (
+      <HStack spacing={0} frame={{ maxWidth: Infinity, maxHeight: Infinity }} dynamicTypeSize="xxLarge">
+        <VStack
+          alignment="leading"
+          spacing={4}
+          padding={{ top: 14, horizontal: 12, bottom: 12 }}
+          frame={{ width: collapsed ? 68 : 200, maxHeight: Infinity }}
+          background={T.card}
+        >
+          {TABS.map((t, i) => (
+            <SideRow
+              key={i}
+              icon={t.icon}
+              title={t.title}
+              selected={sel.value === i}
+              collapsed={collapsed}
+              onPick={() => sel.setValue(i)}
+            />
+          ))}
+          <Spacer />
+          <SidebarToggle
+            collapsed={collapsed}
+            onToggle={() => {
+              const next = !collapsed
+              setCollapsed(next)
+              try {
+                Storage.set(SIDEBAR_KEY, next)
+              } catch {}
+            }}
+          />
+        </VStack>
+        <Rectangle fill={T.border} frame={{ width: 0.6, maxHeight: Infinity }} />
+        <TabView
+          selection={sel}
+          preferredColorScheme={forced}
+          tint={T.accent}
+          frame={{ maxWidth: Infinity, maxHeight: Infinity }}
+        >
+          {TABS.map((t, i) => (
+            <Tab key={i} title={t.title} systemImage={t.icon} value={i}>
+              <NavigationStack safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}>
+                {t.render(dismiss)}
+              </NavigationStack>
+            </Tab>
+          ))}
+        </TabView>
+      </HStack>
+    )
+  }
+
   return (
     <TabView
       tabIndex={tab}
@@ -49,30 +194,15 @@ function App() {
       }}
       tint={T.accent}
     >
-      <NavigationStack
-        tabItem={<Label title="浏览" systemImage="square.grid.2x2" />}
-        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
-      >
-        <DiscoverPage onClose={() => dismiss()} />
-      </NavigationStack>
-      <NavigationStack
-        tabItem={<Label title="资料库" systemImage="square.stack.fill" />}
-        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
-      >
-        <FavoritesPage onClose={() => dismiss()} />
-      </NavigationStack>
-      <NavigationStack
-        tabItem={<Label title="最近播放" systemImage="clock" />}
-        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
-      >
-        <HistoryPage onClose={() => dismiss()} />
-      </NavigationStack>
-      <NavigationStack
-        tabItem={<Label title="我的" systemImage="person.crop.circle" />}
-        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
-      >
-        <ProfilePage onClose={() => dismiss()} />
-      </NavigationStack>
+      {TABS.map((t, i) => (
+        <NavigationStack
+          key={i}
+          tabItem={<Label title={t.title} systemImage={t.icon} />}
+          safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
+        >
+          {t.render(dismiss)}
+        </NavigationStack>
+      ))}
     </TabView>
   )
 }
@@ -90,6 +220,9 @@ function startTicker() {
       await sleep(1000)
       try {
         player.tick()
+      } catch {}
+      try {
+        macTick()
       } catch {}
     }
   }
@@ -113,7 +246,12 @@ function openUI(why: string, attempt = 0) {
   uiOpen = true
   const token = ++uiToken
   log(why + ": present #" + attempt)
-  Navigation.present({ element: <App />, modalPresentationStyle: "fullScreen" })
+  // 根窗口走原生的 present（Mac 上就是开一个独立窗口，刚好能最小化）
+  Navigation.present({
+    element: <App />,
+    modalPresentationStyle: "fullScreen",
+    ...(isMac ? { width: MAC_WIN_W, height: MAC_WIN_H } : {}),
+  })
     .then(() => {
       log(why + ": dismissed")
       if (token === uiToken) uiOpen = false
@@ -134,6 +272,12 @@ function openUI(why: string, attempt = 0) {
 
 async function run() {
   log("run: start")
+  // Mac：红叉 / ⌘W 只最小化窗口，脚本继续挂着放歌
+  if (isMac) {
+    try {
+      Script.enableMinimize()
+    } catch {}
+  }
   startTicker()
   refreshAccount()
   library.syncCloud()
