@@ -25,6 +25,20 @@ import { AppearanceSheet } from "./AppearancePage"
 import { currentAccent, themeMode } from "../lib/theme"
 import { checkUpdate, openReleasePage, openUpdate } from "../lib/update"
 import { useUpdate } from "./UpdateBanner"
+import { WebdavSheet } from "./WebdavPage"
+import { davLastSync, loadDavConfig, onDavChange } from "../lib/webdav"
+
+function useDavVersion() {
+  const [v, setV] = useState(0)
+  useEffect(() => onDavChange(() => setV((x) => x + 1)), [])
+  return v
+}
+
+function dayTime(at: number): string {
+  const d = new Date(at)
+  const p = (n: number) => (n < 10 ? "0" + n : String(n))
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 function useVersion() {
   const [v, setV] = useState(0)
   useEffect(() => {
@@ -46,11 +60,22 @@ function Link({ to, row }: { to: ReturnType<typeof StatsPage> | any; row: Return
 export function ProfilePage({ onClose }: { onClose: () => void }) {
   const T = usePalette()
   useVersion()
+  useDavVersion()
   const t = totals()
   const size = library.rawSize
   const [user, setUser] = useState<string | null>(authUser())
   useEffect(() => onAuthChange(() => setUser(authUser())), [])
   const up = useUpdate()
+  const dav = loadDavConfig()
+  const davLast = davLastSync()
+  const davDetail =
+    dav == null
+      ? "收藏、播放记录与个性化设置"
+      : davLast == null
+      ? "已配置，还没同步过"
+      : davLast.ok
+      ? `上次同步 ${dayTime(davLast.at)}`
+      : `上次失败：${davLast.message}`
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
@@ -109,6 +134,21 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
               last
               onTap={() =>
                 present({ element: <AppearanceSheet />, modalPresentationStyle: "pageSheet" })
+              }
+            />
+          </ListCard>
+
+          <GroupLabel text="同步" />
+          <ListCard>
+            <ListRow
+              icon="arrow.triangle.2.circlepath"
+              title="WebDAV 同步"
+              detail={davDetail}
+              value={dav != null ? "已开启" : undefined}
+              chevron
+              last
+              onTap={() =>
+                present({ element: <WebdavSheet />, modalPresentationStyle: "pageSheet" })
               }
             />
           </ListCard>

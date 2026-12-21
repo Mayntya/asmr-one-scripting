@@ -43,6 +43,13 @@ interface LibraryData {
   totalSeconds: number
   works: Work[]
   progress: Record<string, number>
+  /** —— 同步辅助 —— 每一项的发生时间（毫秒），以及删除墓碑。没有它们多端合并就分不清谁新。 */
+  favAt: Record<string, number>
+  favDel: Record<string, number>
+  likedDel: Record<string, number>
+  historyDel: Record<string, number>
+  progressAt: Record<string, number>
+  progressDel: Record<string, number>
 }
 
 function emptyData(): LibraryData {
@@ -55,7 +62,58 @@ function emptyData(): LibraryData {
     totalSeconds: 0,
     works: [],
     progress: {},
+    favAt: {},
+    favDel: {},
+    likedDel: {},
+    historyDel: {},
+    progressAt: {},
+    progressDel: {},
   }
+}
+
+/** 只留正数的时间戳表。 */
+function stampMap(v: any): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (v != null && typeof v === "object") {
+    for (const k of Object.keys(v)) {
+      const n = Number(v[k])
+      if (Number.isFinite(n) && n > 0) out[k] = n
+    }
+  }
+  return out
+}
+
+/** 墓碑只留 90 天，不然越积越胖。 */
+function pruneDel(del: Record<string, number>, now: number): Record<string, number> {
+  const out: Record<string, number> = {}
+  const cut = now - 90 * 86400000
+  for (const k of Object.keys(del)) {
+    if ((del[k] ?? 0) >= cut) out[k] = del[k]
+  }
+  return out
+}
+
+/** 两张墓碑表合起来：同 key 取晚的。 */
+function mergeDel(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...a }
+  for (const k of Object.keys(b)) out[k] = Math.max(out[k] ?? 0, b[k])
+  return out
+}
+
+/** 一份可以同步的库快照（纯 JSON）。 */
+export interface LibrarySync {
+  favorites: { w: Work; at: number }[]
+  favDel: Record<string, number>
+  liked: LikedItem[]
+  likedDel: Record<string, number>
+  history: HistoryItem[]
+  historyDel: Record<string, number>
+  tracks: ListenRecord[]
+  hours: number[]
+  totalSeconds: number
+  progress: Record<string, number>
+  progressAt: Record<string, number>
+  progressDel: Record<string, number>
 }
 
 const FILE = FileManager.documentsDirectory + "asmr-library.json"
@@ -101,6 +159,12 @@ class Library {
         totalSeconds: Number(parsed.totalSeconds ?? 0) || 0,
         works: Array.isArray(parsed.works) ? parsed.works.map(asWork) : [],
         progress: parsed.progress != null && typeof parsed.progress === "object" ? parsed.progress : {},
+        favAt: stampMap(parsed.favAt),
+        favDel: stampMap(parsed.favDel),
+        likedDel: stampMap(parsed.likedDel),
+        historyDel: stampMap(parsed.historyDel),
+        progressAt: stampMap(parsed.progressAt),
+        progressDel: stampMap(parsed.progressDel),
       }
     } catch {
       this.data = emptyData()
@@ -164,18 +228,25 @@ class Library {
 
   /** 返回切换后的状态：true 表示现在已收藏。 */
   toggleLike(kind: LikeKind, value: string): boolean {
+    const key = kind + "\u0001" + value
     const has = this.isLiked(kind, value)
     if (has) {
       this.data.liked = this.data.liked.filter((it) => !(it.kind === kind && it.value === value))
+      this.data.likedDel[key] = Date.now()
       this.save()
       return false
     }
     this.data.liked = [{ kind, value, at: Date.now() }, ...this.data.liked]
+    delete this.data.likedDel[key]
     this.save()
     return true
   }
 
   clearLiked(kind?: LikeKind) {
+    const now = Date.now()
+    for (const it of this.data.liked) {
+      if (kind == null || it.kind === kind) this.data.likedDel[it.kind + "\u0001" + it.value] = now
+    }
     this.data.liked = kind == null ? [] : this.data.liked.filter((it) => it.kind !== kind)
     this.save()
   }
@@ -240,12 +311,16 @@ class Library {
     const old = this.data.progress[key] ?? -1
     if (Math.abs(old - seconds) < 2) return
     this.data.progress[key] = Math.max(0, seconds)
+    this.data.progressAt[key] = Date.now()
+    delete this.data.progressDel[key]
     this.save(false)
   }
 
   clearTrackProgress(key: string) {
     if (this.data.progress[key] == null) return
     delete this.data.progress[key]
+    delete this.data.progressAt[key]
+    this.data.progressDel[key] = Date.now()
     this.save(false)
   }
 
@@ -271,11 +346,15 @@ class Library {
   toggleFavorite(work: Work): boolean {
     if (this.isFavorite(work.id)) {
       this.data.favorites = this.data.favorites.filter((w) => w.id !== work.id)
+      delete this.data.favAt[String(work.id)]
+      this.data.favDel[String(work.id)] = Date.now()
       this.save()
       pushCloudFavorite([work.id], false)
       return false
     }
     this.data.favorites = [work, ...this.data.favorites]
+    this.data.favAt[String(work.id)] = Date.now()
+    delete this.data.favDel[String(work.id)]
     this.save()
     pushCloudFavorite([work.id], true)
     return true
@@ -315,21 +394,28 @@ class Library {
       },
       ...this.data.history.filter((h) => h.work.id !== work.id),
     ].slice(0, 80)
+    delete this.data.historyDel[String(work.id)]
     this.save()
   }
 
   removeHistory(workId: number) {
     this.data.history = this.data.history.filter((h) => h.work.id !== workId)
+    this.data.historyDel[String(workId)] = Date.now()
     this.save()
   }
 
   clearHistory() {
+    const now = Date.now()
+    for (const h of this.data.history) this.data.historyDel[String(h.work.id)] = now
     this.data.history = []
     this.save()
   }
 
   clearFavorites() {
+    const now = Date.now()
+    for (const w of this.data.favorites) this.data.favDel[String(w.id)] = now
     this.data.favorites = []
+    this.data.favAt = {}
     this.save()
   }
 
@@ -404,6 +490,158 @@ class Library {
     d.works = d.works.map(fixWorkHosts)
     d.history = d.history.map((h) => ({ ...h, work: fixWorkHosts(h.work) }))
     d.tracks = d.tracks.map((r) => ({ ...r, cover: assetUrl(r.cover) }))
+    this.save(true)
+  }
+
+  /** 导出当前库数据给同步用。 */
+  exportSync(): LibrarySync {
+    const d = this.data
+    return {
+      favorites: d.favorites.map((w) => ({ w, at: d.favAt[String(w.id)] ?? 0 })),
+      favDel: { ...d.favDel },
+      liked: d.liked.map((it) => ({ ...it })),
+      likedDel: { ...d.likedDel },
+      history: d.history.map((h) => ({ ...h })),
+      historyDel: { ...d.historyDel },
+      tracks: d.tracks.map((t) => ({ ...t })),
+      hours: d.hours.slice(),
+      totalSeconds: d.totalSeconds,
+      progress: { ...d.progress },
+      progressAt: { ...d.progressAt },
+      progressDel: { ...d.progressDel },
+    }
+  }
+
+  /**
+   * 把远端快照并进本地。规则：同一项谁的时间新听谁的；删过的记墓碑（90 天内一直压着）。
+   * 收听统计没法真的相加（同一段会被两端重复算），所以取「不倒退」的较大值。
+   */
+  mergeSync(raw: any): void {
+    if (raw == null || typeof raw !== "object") return
+    const o = raw as Partial<LibrarySync>
+    const now = Date.now()
+    const d = this.data
+
+    /* —— 收藏作品 —— */
+    const favDel = mergeDel(d.favDel, stampMap(o.favDel))
+    const favMap = new Map<string, { w: Work; at: number }>()
+    for (const w of d.favorites) favMap.set(String(w.id), { w, at: d.favAt[String(w.id)] ?? 0 })
+    for (const it of Array.isArray(o.favorites) ? o.favorites : []) {
+      if (it == null || (it as any).w == null) continue
+      const w = fixWorkHosts((it as any).w as Work)
+      const id = String(w.id)
+      const at = Number((it as any).at) || 0
+      const cur = favMap.get(id)
+      if (cur == null || at > cur.at) favMap.set(id, { w, at })
+    }
+    const favOut: Work[] = []
+    const favAt: Record<string, number> = {}
+    for (const [id, it] of favMap) {
+      if ((favDel[id] ?? 0) > it.at) continue
+      favOut.push(it.w)
+      favAt[id] = it.at
+    }
+    favOut.sort((a, b) => (favAt[String(b.id)] ?? 0) - (favAt[String(a.id)] ?? 0))
+    d.favorites = favOut
+    d.favAt = favAt
+    d.favDel = pruneDel(favDel, now)
+
+    /* —— 标签 / CV / 社团收藏 —— */
+    const likedDel = mergeDel(d.likedDel, stampMap(o.likedDel))
+    const likedMap = new Map<string, LikedItem>()
+    for (const it of d.liked) likedMap.set(it.kind + "\u0001" + it.value, it)
+    for (const it of Array.isArray(o.liked) ? o.liked : []) {
+      if (it == null || typeof it.value !== "string") continue
+      if (it.kind !== "tag" && it.kind !== "cv" && it.kind !== "circle") continue
+      const key = it.kind + "\u0001" + it.value
+      const cur = likedMap.get(key)
+      const at = Number(it.at) || 0
+      if (cur == null || at > (Number(cur.at) || 0)) likedMap.set(key, { kind: it.kind, value: it.value, at })
+    }
+    const likedOut: LikedItem[] = []
+    for (const [key, it] of likedMap) {
+      if ((likedDel[key] ?? 0) > (Number(it.at) || 0)) continue
+      likedOut.push(it)
+    }
+    likedOut.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
+    d.liked = likedOut
+    d.likedDel = pruneDel(likedDel, now)
+
+    /* —— 最近播放 —— */
+    const historyDel = mergeDel(d.historyDel, stampMap(o.historyDel))
+    const hisMap = new Map<string, HistoryItem>()
+    for (const h of d.history) hisMap.set(String(h.work.id), h)
+    for (const h of Array.isArray(o.history) ? o.history : []) {
+      if (h == null || (h as any).work == null) continue
+      const item: HistoryItem = { ...(h as HistoryItem), work: fixWorkHosts((h as any).work as Work) }
+      const id = String(item.work.id)
+      const cur = hisMap.get(id)
+      if (cur == null || (Number(item.at) || 0) > (Number(cur.at) || 0)) hisMap.set(id, item)
+    }
+    const hisOut: HistoryItem[] = []
+    for (const [id, h] of hisMap) {
+      if ((historyDel[id] ?? 0) > (Number(h.at) || 0)) continue
+      hisOut.push(h)
+    }
+    hisOut.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
+    d.history = hisOut.slice(0, 80)
+    d.historyDel = pruneDel(historyDel, now)
+
+    /* —— 收听记录 —— */
+    const trMap = new Map<string, ListenRecord>()
+    for (const t of d.tracks) trMap.set(t.key, { ...t })
+    for (const r of Array.isArray(o.tracks) ? o.tracks : []) {
+      if (r == null || typeof r.key !== "string") continue
+      const cur = trMap.get(r.key)
+      if (cur == null) {
+        trMap.set(r.key, { ...(r as ListenRecord), cover: assetUrl(r.cover) })
+        continue
+      }
+      const newer = (Number(r.lastAt) || 0) > (Number(cur.lastAt) || 0) ? r : cur
+      trMap.set(r.key, {
+        ...cur,
+        workTitle: newer.workTitle ?? cur.workTitle,
+        trackTitle: newer.trackTitle ?? cur.trackTitle,
+        circle: newer.circle ?? cur.circle,
+        tags: newer.tags ?? cur.tags,
+        vas: newer.vas ?? cur.vas,
+        cover: assetUrl(newer.cover ?? cur.cover),
+        seconds: Math.max(Number(cur.seconds) || 0, Number(r.seconds) || 0),
+        plays: Math.max(Number(cur.plays) || 0, Number(r.plays) || 0),
+        lastAt: Math.max(Number(cur.lastAt) || 0, Number(r.lastAt) || 0),
+      })
+    }
+    d.tracks = Array.from(trMap.values()).sort((a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0))
+
+    const rh = Array.isArray(o.hours) ? o.hours : []
+    for (let i = 0; i < 24; i++) {
+      const n = Number(rh[i]) || 0
+      if (n > (d.hours[i] ?? 0)) d.hours[i] = n
+    }
+    d.totalSeconds = Math.max(Number(d.totalSeconds) || 0, Number(o.totalSeconds) || 0)
+
+    /* —— 播放进度 —— */
+    const pDel = mergeDel(d.progressDel, stampMap(o.progressDel))
+    const rProg = o.progress != null && typeof o.progress === "object" ? (o.progress as Record<string, number>) : {}
+    const rAt = stampMap(o.progressAt)
+    for (const k of Object.keys(rProg)) {
+      const rv = Number(rProg[k])
+      if (!Number.isFinite(rv) || rv < 0) continue
+      const ra = rAt[k] ?? 0
+      const la = d.progressAt[k] ?? 0
+      if (d.progress[k] == null || ra > la) {
+        d.progress[k] = rv
+        d.progressAt[k] = ra
+      }
+    }
+    for (const k of Object.keys(d.progress)) {
+      if ((pDel[k] ?? 0) > (d.progressAt[k] ?? 0)) {
+        delete d.progress[k]
+        delete d.progressAt[k]
+      }
+    }
+    d.progressDel = pruneDel(pDel, now)
+
     this.save(true)
   }
 }

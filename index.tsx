@@ -6,6 +6,8 @@ import { ensureUpdateCheck } from "./lib/update"
 import { usePalette, themeMode, shape } from "./lib/theme"
 import { isMac, MAC_WIN_W, MAC_WIN_H } from "./lib/platform"
 import { macTick } from "./lib/macbridge"
+import { markSetting } from "./lib/syncstamp"
+import { autoSyncIfDue } from "./lib/webdav"
 import type { ColorScheme } from "scripting"
 import { DiscoverPage } from "./ui/DiscoverPage"
 import { FavoritesPage, HistoryPage } from "./ui/LibraryPage"
@@ -112,6 +114,11 @@ function App() {
   }, [sel.value])
 
   useEffect(() => {
+    // 配了 WebDAV 且开了自动同步的话，进来就顺手同步一次
+    autoSyncIfDue()
+  }, [])
+
+  useEffect(() => {
     // Mac 上没有后台保活这回事（BackgroundKeeper 恒为 idle），监听也白搭
     if (isMac) return
     const onPhase = (phase: string) => {
@@ -119,6 +126,7 @@ function App() {
         player.keepAlive()
       } else if (phase === "active") {
         player.releaseKeepAlive()
+        autoSyncIfDue()
       }
     }
     try {
@@ -162,6 +170,7 @@ function App() {
               try {
                 Storage.set(SIDEBAR_KEY, next)
               } catch {}
+              markSetting(SIDEBAR_KEY)
             }}
           />
         </VStack>

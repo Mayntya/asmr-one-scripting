@@ -2,7 +2,7 @@
   "name": "ASMR One",
   "icon": "headphones",
   "color": "rgba(255, 92, 141, 1)",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "runInApp": true,
   "localizedNames": {
     "zh": "ASMR One"

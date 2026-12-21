@@ -5,6 +5,7 @@ import { parseSubtitle } from "./lrc"
 import { library } from "./store"
 import { loadSession, saveSession } from "./session"
 import { offlinePath } from "./downloads"
+import { markSetting } from "./syncstamp"
 
 
 export type RepeatMode = "all" | "one" | "none" | "shuffle"
@@ -577,7 +578,7 @@ class PlayerController {
     this.load(prev, true)
   }
 
-  setRate(rate: number) {
+  setRate(rate: number, mark = true) {
     const r = Math.max(0.5, Math.min(2, Math.round(rate * 100) / 100))
     this.state.rate = r
     try {
@@ -587,24 +588,27 @@ class PlayerController {
     try {
       Storage.set(RATE_KEY, r)
     } catch {}
+    if (mark) markSetting(RATE_KEY)
     this.emit()
   }
 
-  setRepeat(mode: RepeatMode) {
+  setRepeat(mode: RepeatMode, mark = true) {
     this.state.repeat = mode
     try {
       Storage.set(REPEAT_KEY, mode)
     } catch {}
+    if (mark) markSetting(REPEAT_KEY)
     this.emit()
   }
 
   /** 换音质要重载当前音源，尽量留在原来的时间点。 */
-  setQuality(q: Quality) {
+  setQuality(q: Quality, mark = true) {
     if (q === this.state.quality) return
     this.state.quality = q
     try {
       Storage.set(QUALITY_KEY, q)
     } catch {}
+    if (mark) markSetting(QUALITY_KEY)
     this.emit()
     if (this.loaded) this.load(this.state.index, this.state.playing, this.state.time)
   }

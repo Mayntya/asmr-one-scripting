@@ -1,6 +1,6 @@
 {
-  "version": "2.3.2",
-  "date": "2026-12-20",
-  "notes": "首页「新作速递」等板块改用收录日（create_date）排序，新上架的作品不用等到发售日才会出现",
+  "version": "2.4.0",
+  "date": "2026-12-21",
+  "notes": "新增 WebDAV 同步：收藏、最近播放 / 收听记录、个性化设置可在多台设备间合并同步",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

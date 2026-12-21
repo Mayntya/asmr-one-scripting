@@ -1,5 +1,6 @@
 import { Device, useEffect, useState, useColorScheme } from "scripting"
 import type { Color, ColorScheme } from "scripting"
+import { markSetting } from "./syncstamp"
 
 /** 一套配色。所有颜色都从 palette / usePalette 拿，不要写死。 */
 export type Palette = {
@@ -139,6 +140,7 @@ export function setThemeMode(m: ThemeMode) {
   if (m === mode) return
   mode = m
   writeSetting(MODE_KEY, m)
+  markSetting(MODE_KEY)
   announce()
 }
 
@@ -165,7 +167,27 @@ export function setAccent(key: string) {
   if (key === accentRaw) return
   accentRaw = key
   writeSetting(ACCENT_KEY, key)
+  markSetting(ACCENT_KEY)
   announce()
+}
+
+/**
+ * 同步进来的外观设置：只刷新内存里的值并通知界面，不再动时间戳/存储
+ * （值已经由同步模块写进去了）。传 null 表示那项没变化。
+ */
+export function importTheme(nextMode: string | null, nextAccent: string | null) {
+  let changed = false
+  if (nextMode === "system" || nextMode === "light" || nextMode === "dark") {
+    if (nextMode !== mode) {
+      mode = nextMode
+      changed = true
+    }
+  }
+  if (nextAccent != null && nextAccent.length > 0 && nextAccent !== accentRaw) {
+    accentRaw = nextAccent
+    changed = true
+  }
+  if (changed) announce()
 }
 
 /* ---- 色彩派生 ---- */

@@ -3,6 +3,7 @@ import { searchWorks, type Work } from "../lib/api"
 import { loadMesh, meshFor, type Mesh } from "../lib/artwork"
 import { circleTone, cvTone, tagTone, toneColors } from "../lib/palette"
 import { isMac } from "../lib/platform"
+import { markSetting } from "../lib/syncstamp"
 import { shape, usePalette } from "../lib/theme"
 import { TagPage } from "./TagPage"
 import { WorkDetail } from "./WorkDetail"
@@ -114,6 +115,7 @@ function rememberTheme(title: string) {
   try {
     Storage.set(RECENT_THEMES_KEY, next)
   } catch {}
+  markSetting(RECENT_THEMES_KEY)
 }
 
 /** 洗牌整个主题池，凑够 count 组（各带主图 + 五张推荐）。 */
