@@ -58,7 +58,7 @@ function SideRow(props: { icon: string; title: string; selected: boolean; collap
         clipShape={shape(10)}
         onHover={setHover}
       >
-        <Image systemName={props.icon} font="subheadline" foregroundStyle={fg} frame={{ width: 24 }} />
+        <Image systemName={props.icon} font="title3" foregroundStyle={fg} frame={{ width: 28 }} />
         {props.collapsed ? null : (
           <Text
             font="subheadline"
@@ -89,7 +89,7 @@ function SidebarToggle(props: { collapsed: boolean; onToggle: () => void }) {
         clipShape={shape(10)}
         onHover={setHover}
       >
-        <Image systemName="sidebar.left" font="footnote" foregroundStyle={T.sub} frame={{ width: 24 }} />
+        <Image systemName="sidebar.left" font="title3" foregroundStyle={T.sub} frame={{ width: 28 }} />
         {props.collapsed ? null : (
           <Text font="footnote" foregroundStyle={T.sub}>
             {label}

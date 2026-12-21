@@ -4,10 +4,16 @@
   "color": "rgba(255, 92, 141, 1)",
   "version": "2.4.1",
   "runInApp": true,
+  "description": "An asmr.one client: streaming and offline downloads, subtitles, sleep timer, playback speed, listening stats, custom themes, WebDAV sync and update checks. Runs on iPhone, iPad and macOS.",
+  "author": {
+    "name": "Mayntya",
+    "github": "Mayntya"
+  },
   "localizedNames": {
     "zh": "ASMR One"
   },
   "localizedDescriptions": {
+    "en": "An asmr.one client: streaming and offline downloads, subtitles, sleep timer, playback speed, listening stats, custom themes, WebDAV sync and update checks. Runs on iPhone, iPad and macOS.",
     "zh": "asmr.one 客户端：串流与离线下载、字幕、睡眠定时与倍速、口味统计、自定义主题色、WebDAV 同步、启动检查更新；支持 macOS 桌面"
   }
 }
