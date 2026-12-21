@@ -5,6 +5,8 @@
 // @ts-ignore MacMenuBar / MacMenuBarStatus 只在 Mac 版的 scripting 模块里有导出，iPhone 上的 dts 会报导不存；运行时只在 Mac 菜单栏脚本里跑
 import {
   Button,
+  DragGesture,
+  GeometryReader,
   HStack,
   Image,
   MacMenuBar,
@@ -13,7 +15,6 @@ import {
   Rectangle,
   ScrollView,
   ScrollViewReader,
-  Slider,
   Spacer,
   Text,
   VStack,
@@ -117,6 +118,7 @@ type Skin = {
   faint: Color
   row: Color
   border: Color
+  track: Color
   accent: Color
   accentText: Color
   accentSoft: Color
@@ -129,6 +131,7 @@ const DARK: Skin = {
   faint: "rgba(235, 235, 245, 0.38)",
   row: "rgba(255, 255, 255, 0.08)",
   border: "rgba(255, 255, 255, 0.16)",
+  track: "rgba(255, 255, 255, 0.22)",
   accent: "#FB7299",
   accentText: "#FF8FB3",
   accentSoft: "rgba(251, 114, 153, 0.22)",
@@ -141,6 +144,7 @@ const LIGHT: Skin = {
   faint: "rgba(20, 20, 24, 0.42)",
   row: "rgba(0, 0, 0, 0.05)",
   border: "rgba(0, 0, 0, 0.12)",
+  track: "rgba(0, 0, 0, 0.15)",
   accent: "#FB7299",
   accentText: "#C2255E",
   accentSoft: "rgba(251, 114, 153, 0.16)",
@@ -149,6 +153,65 @@ const LIGHT: Skin = {
 
 function shape(radius: number) {
   return { type: "rect" as const, cornerRadius: radius }
+}
+
+/**
+ * 自绘进度条。
+ * 不用原生 Slider：它的 step 默认 1，macOS 会在轨道下面画一排几十个刻度小点（用户在面板里看见了）。
+ * 拖拽用 DragGesture 本地坐标，松手才发 seek。
+ */
+function Scrubber(props: {
+  value: number
+  duration: number
+  accent: Color
+  track: Color
+  onChange: (v: number) => void
+  onCommit: (v: number) => void
+}) {
+  const [dragPct, setDragPct] = useState<number | null>(null)
+  const dur = Math.max(1, props.duration)
+  const pct = dragPct != null ? dragPct : Math.min(1, Math.max(0, props.value / dur))
+  const h = dragPct != null ? 8 : 6
+  const knob = dragPct != null ? 16 : 13
+  return (
+    <VStack spacing={0} frame={{ maxWidth: Infinity, height: 24 }}>
+      <GeometryReader>
+        {(proxy) => {
+          const barW = Math.max(60, proxy.size.width)
+          const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
+          const fillW = Math.max(h, barW * pct)
+          return (
+            <ZStack
+              frame={{ width: barW, height: 24 }}
+              contentShape="rect"
+              gesture={DragGesture({ minDistance: 0 })
+                .onChanged((d) => {
+                  const p = clamp(d.location.x)
+                  setDragPct(p)
+                  props.onChange(p * dur)
+                })
+                .onEnded((d) => {
+                  const p = clamp(d.location.x)
+                  setDragPct(null)
+                  props.onCommit(p * dur)
+                })}
+            >
+              <HStack spacing={0} frame={{ width: barW, height: h }} background={props.track} clipShape="capsule">
+                <Rectangle fill={props.accent} frame={{ width: fillW, height: h }} clipShape="capsule" />
+                <Spacer />
+              </HStack>
+              <ZStack
+                frame={{ width: knob, height: knob }}
+                background="#FFFFFF"
+                clipShape="circle"
+                offset={{ x: barW * pct - barW / 2, y: 0 }}
+              />
+            </ZStack>
+          )
+        }}
+      </GeometryReader>
+    </VStack>
+  )
 }
 
 /** 点开的播放面板：封面 + 曲目信息 + 进度 + 播放控制 + 播放清单。 */
@@ -276,22 +339,19 @@ function Panel() {
 
       {/* 进度 */}
       <VStack spacing={2} frame={{ maxWidth: Infinity }} padding={{ top: 12 }}>
-        <Slider
+        <Scrubber
           value={pos}
-          min={0}
-          max={dur}
-          onChanged={(v) => {
+          duration={dur}
+          accent={S.accent}
+          track={S.track}
+          onChange={(v) => {
             scrubRef.current = v
             setScrub(v)
           }}
-          onEditingChanged={(editing) => {
-            if (editing) return
-            const v = scrubRef.current
+          onCommit={(v) => {
+            send("seek", v)
             scrubRef.current = null
-            if (v != null) {
-              send("seek", v)
-              setTimeout(() => setScrub(null), 1600)
-            }
+            setTimeout(() => setScrub(null), 1600)
           }}
         />
         <HStack spacing={6} frame={{ maxWidth: Infinity }}>
@@ -449,18 +509,20 @@ function Status() {
   }
 
   return (
-    <HStack spacing={2} alignment="center">
-      <IconButton symbol="backward.fill" label="上一首" action={() => send("prev")} />
-      <IconButton
-        symbol={now.playing ? "pause.fill" : "play.fill"}
-        label={now.playing ? "暂停" : "播放"}
-        action={() => {
-          // 先把图标翻过来，别等主程序下一个心跳
-          setNow({ ...now, playing: !now.playing })
-          send("toggle")
-        }}
-      />
-      <IconButton symbol="forward.fill" label="下一首" action={() => send("next")} />
+    <HStack spacing={10} alignment="center">
+      <HStack spacing={8} alignment="center">
+        <IconButton symbol="backward.fill" label="上一首" action={() => send("prev")} />
+        <IconButton
+          symbol={now.playing ? "pause.fill" : "play.fill"}
+          label={now.playing ? "暂停" : "播放"}
+          action={() => {
+            // 先把图标翻过来，别等主程序下一个心跳
+            setNow({ ...now, playing: !now.playing })
+            send("toggle")
+          }}
+        />
+        <IconButton symbol="forward.fill" label="下一首" action={() => send("next")} />
+      </HStack>
       {SHOW_TITLE ? (
         <Button
           title={cut(now.title, 12)}
