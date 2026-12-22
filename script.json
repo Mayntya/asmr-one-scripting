@@ -2,7 +2,7 @@
   "name": "ASMR One",
   "icon": "headphones",
   "color": "rgba(255, 92, 141, 1)",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "runInApp": true,
   "description": "An asmr.one client: streaming and offline downloads, subtitles, sleep timer, playback speed, listening stats, custom themes, WebDAV sync and update checks. Runs on iPhone, iPad and macOS.",
   "author": {
