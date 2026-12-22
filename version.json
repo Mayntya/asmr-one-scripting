@@ -1,6 +1,6 @@
 {
-  "version": "2.4.1",
-  "date": "2026-12-21",
-  "notes": "Mac 菜单栏播放控件打磨：进度条改自绘（去掉刻度小点）、按钮与歌名间距拉开、空闲只留图标；其它同 2.4.0（WebDAV 同步等）",
+  "version": "2.4.2",
+  "date": "2026-12-22",
+  "notes": "Mac 修复：文件权限未开启时收藏 / 历史 / 断点回退到本地存储（重新进入可接着上次的曲目）；详情页封面不再被裁成横条",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }
