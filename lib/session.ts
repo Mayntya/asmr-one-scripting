@@ -1,4 +1,5 @@
 import type { TrackNode, Work } from "./api"
+import { readDataFile, removeDataFile, writeDataFile } from "./filestore"
 
 export interface SavedSession {
   work: Work
@@ -9,21 +10,24 @@ export interface SavedSession {
 }
 
 const FILE = FileManager.documentsDirectory + "asmr-session.json"
+/** 文件写不进去（Mac 脚本没开文件权限）时的兜底键。会话是单机数据，不进 WebDAV。 */
+const FALLBACK_KEY = "asmr.session.fallback"
 
 export function saveSession(s: SavedSession | null) {
+  if (s == null) {
+    removeDataFile(FILE, FALLBACK_KEY)
+    return
+  }
   try {
-    if (s == null) {
-      if (FileManager.existsSync(FILE)) FileManager.removeSync(FILE)
-      return
-    }
-    FileManager.writeAsStringSync(FILE, JSON.stringify(s))
+    writeDataFile(FILE, FALLBACK_KEY, JSON.stringify(s))
   } catch {}
 }
 
 export function loadSession(): SavedSession | null {
   try {
-    if (!FileManager.existsSync(FILE)) return null
-    const j: any = JSON.parse(FileManager.readAsStringSync(FILE))
+    const raw = readDataFile(FILE, FALLBACK_KEY)
+    if (raw == null) return null
+    const j: any = JSON.parse(raw)
     if (j == null || j.work == null || j.work.id == null) return null
     const tracks: TrackNode[] = Array.isArray(j.tracks) ? j.tracks : []
     if (tracks.length === 0) return null

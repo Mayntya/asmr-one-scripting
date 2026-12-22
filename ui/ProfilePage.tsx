@@ -27,6 +27,7 @@ import { checkUpdate, openReleasePage, openUpdate } from "../lib/update"
 import { useUpdate } from "./UpdateBanner"
 import { WebdavSheet } from "./WebdavPage"
 import { davLastSync, loadDavConfig, onDavChange } from "../lib/webdav"
+import { fileAccessDenied } from "../lib/filestore"
 
 function useDavVersion() {
   const [v, setV] = useState(0)
@@ -222,6 +223,11 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
               <Text font="caption2" foregroundStyle={T.faint}>
                 音频与封面均在线播放，不占本机空间。
               </Text>
+              {fileAccessDenied() ? (
+                <Text font="caption2" foregroundStyle={T.accentText}>
+                  文件权限未开启：收藏 / 历史 / 断点已改存本地存储；离线下载和缓存需在 设置 → 脚本权限 里允许 ASMR One。
+                </Text>
+              ) : null}
             </VStack>
             <Spacer />
           </HStack>

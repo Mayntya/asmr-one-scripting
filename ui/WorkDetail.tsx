@@ -14,7 +14,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { present } from "../lib/platform"
+import { isMac, present } from "../lib/platform"
 import type { TrackNode, Work } from "../lib/api"
 import { flattenAudio, formatDuration, getTracks } from "../lib/api"
 import { library } from "../lib/store"
@@ -177,16 +177,33 @@ export function WorkDetail({ work }: { work: Work }) {
       background={<Rectangle fill={T.bg} ignoresSafeArea />}
     >
       <VStack spacing={20} padding={{ horizontal: 16, top: 10, bottom: 160 }} frame={{ maxWidth: Infinity }}>
-        <Image
-          imageUrl={work.cover}
-          resizable
-          scaleToFill
-          aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
-          frame={{ maxWidth: "infinity", height: 258 }}
-          clipShape={shape(20)}
-          placeholder={<Rectangle fill={T.card} frame={{ maxWidth: "infinity", height: 258 }} />}
-          shadow={{ color: "rgba(0,0,0,0.7)", radius: 26, y: 12 }}
-        />
+        {isMac ? (
+          // Mac 窗口宽：原来满宽 + 固定高 258 会把 4:3 封面裁得只剩一条横带 → 改成固定 4:3 尺寸靠左
+          <HStack frame={{ maxWidth: Infinity }} alignment="top">
+            <Image
+              imageUrl={work.cover}
+              resizable
+              scaleToFill
+              aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+              frame={{ width: 460, height: 345 }}
+              clipShape={shape(20)}
+              placeholder={<Rectangle fill={T.card} frame={{ width: 460, height: 345 }} />}
+              shadow={{ color: "rgba(0,0,0,0.7)", radius: 26, y: 12 }}
+            />
+            <Spacer />
+          </HStack>
+        ) : (
+          <Image
+            imageUrl={work.cover}
+            resizable
+            scaleToFill
+            aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+            frame={{ maxWidth: "infinity", height: 258 }}
+            clipShape={shape(20)}
+            placeholder={<Rectangle fill={T.card} frame={{ maxWidth: "infinity", height: 258 }} />}
+            shadow={{ color: "rgba(0,0,0,0.7)", radius: 26, y: 12 }}
+          />
+        )}
 
         <VStack alignment="leading" spacing={6} frame={{ maxWidth: Infinity }}>
           <Text font="caption2" fontWeight="bold" foregroundStyle={T.accentText}>

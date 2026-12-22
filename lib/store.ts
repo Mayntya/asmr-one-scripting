@@ -1,5 +1,6 @@
 import type { Work } from "./api"
 import { assetUrl, fetchCloudFavorites, fixWorkHosts, isLoggedIn, onHostChange, onWorksLoaded, pushCloudFavorite } from "./api"
+import { readDataFile, writeDataFile } from "./filestore"
 
 export interface HistoryItem {
   work: Work
@@ -117,6 +118,8 @@ export interface LibrarySync {
 }
 
 const FILE = FileManager.documentsDirectory + "asmr-library.json"
+/** 文件写不进去（Mac 脚本没开文件权限）时的兜底键。 */
+const FALLBACK_KEY = "asmr.library.fallback"
 
 class Library {
   data: LibraryData = emptyData()
@@ -129,8 +132,8 @@ class Library {
 
   private load() {
     try {
-      if (!FileManager.existsSync(FILE)) return
-      const raw = FileManager.readAsStringSync(FILE)
+      const raw = readDataFile(FILE, FALLBACK_KEY)
+      if (raw == null) return
       const parsed = JSON.parse(raw)
       const base = emptyData()
       const asWork = (w: any): Work => fixWorkHosts(w as Work)
@@ -176,7 +179,7 @@ class Library {
 
   private writeNow() {
     try {
-      FileManager.writeAsStringSync(FILE, JSON.stringify(this.data))
+      writeDataFile(FILE, FALLBACK_KEY, JSON.stringify(this.data))
     } catch {}
     this.dirty = false
   }
@@ -326,8 +329,8 @@ class Library {
 
   get rawSize(): number {
     try {
-      if (!FileManager.existsSync(FILE)) return 0
-      const s = FileManager.readAsStringSync(FILE)
+      const s = readDataFile(FILE, FALLBACK_KEY)
+      if (s == null) return 0
       try {
         // 中文一个字两到三个字节，.length 会严重低估
         return new TextEncoder().encode(s).length
