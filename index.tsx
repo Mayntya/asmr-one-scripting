@@ -6,6 +6,7 @@ import { ensureUpdateCheck } from "./lib/update"
 import { usePalette, themeMode, shape } from "./lib/theme"
 import { isMac, MAC_WIN_W, MAC_WIN_H } from "./lib/platform"
 import { macTick } from "./lib/macbridge"
+import { initWidgetBridge, syncWidgetState, widgetTick } from "./lib/widgetbridge"
 import { markSetting } from "./lib/syncstamp"
 import { autoSyncIfDue } from "./lib/webdav"
 import type { ColorScheme } from "scripting"
@@ -110,7 +111,6 @@ function App() {
 
   useEffect(() => {
     currentTab = sel.value
-    log("tab: " + sel.value)
   }, [sel.value])
 
   useEffect(() => {
@@ -123,6 +123,7 @@ function App() {
     if (isMac) return
     const onPhase = (phase: string) => {
       if (phase === "background") {
+        library.flush()
         player.keepAlive()
       } else if (phase === "active") {
         player.releaseKeepAlive()
@@ -183,7 +184,7 @@ function App() {
         >
           {TABS.map((t, i) => (
             <Tab key={i} title={t.title} systemImage={t.icon} value={i}>
-              <NavigationStack safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}>
+              <NavigationStack safeAreaInset={{ bottom: { content: <MiniPlayer active={sel.value === i} /> } }}>
                 {t.render(dismiss)}
               </NavigationStack>
             </Tab>
@@ -207,7 +208,7 @@ function App() {
         <NavigationStack
           key={i}
           tabItem={<Label title={t.title} systemImage={t.icon} />}
-          safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
+          safeAreaInset={{ bottom: { content: <MiniPlayer active={tab === i} /> } }}
         >
           {t.render(dismiss)}
         </NavigationStack>
@@ -232,6 +233,9 @@ function startTicker() {
       } catch {}
       try {
         macTick()
+      } catch {}
+      try {
+        widgetTick()
       } catch {}
     }
   }
@@ -264,6 +268,8 @@ function openUI(why: string, attempt = 0) {
     .then(() => {
       log(why + ": dismissed")
       if (token === uiToken) uiOpen = false
+      // 关界面前先把未落盘的收听记录和进度刷盘
+      library.flush()
       // 关界面的时候还在放 -> 变成后台常驻；否则真的结束
       if (player.state.playing) {
         Script.minimize()
@@ -288,9 +294,11 @@ async function run() {
     } catch {}
   }
   startTicker()
+  initWidgetBridge()
   refreshAccount()
   library.syncCloud()
   player.restore()
+  syncWidgetState(false)
   ensureUpdateCheck()
   // 刚进脚本时宿主还没把 scene 立起来，present 太早会被静默吞掉——只留个后台图标
   await sleep(120)

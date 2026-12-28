@@ -16,13 +16,12 @@ import { present } from "../lib/platform"
 import { library } from "../lib/store"
 import { authUser, onAuthChange } from "../lib/api"
 import { fmtHM, totals } from "../lib/stats"
-import { usePalette } from "../lib/theme"
+import { currentAccent, shape, themeMode, usePalette } from "../lib/theme"
 import { GroupLabel, ListCard, ListRow, PageHeader } from "./parts"
 import { StatsPage } from "./StatsPage"
 import { StoragePage } from "./StoragePage"
 import { LoginPage } from "./LoginPage"
 import { AppearanceSheet } from "./AppearancePage"
-import { currentAccent, themeMode } from "../lib/theme"
 import { checkUpdate, openReleasePage, openUpdate } from "../lib/update"
 import { useUpdate } from "./UpdateBanner"
 import { WebdavSheet } from "./WebdavPage"
@@ -91,21 +90,58 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
 
           <VStack
             alignment="leading"
-            spacing={4}
-            padding={{ horizontal: 16, vertical: 16 }}
+            spacing={12}
+            padding={{ horizontal: 18, vertical: 18 }}
             frame={{ maxWidth: Infinity, alignment: "leading" }}
             background={T.card}
-            clipShape={{ type: "rect", cornerRadius: 12 }}
+            border={{ style: T.border, width: 0.6 }}
+            clipShape={shape(18)}
           >
-            <Text font="footnote" foregroundStyle={T.faint}>
-              累计收听
-            </Text>
-            <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
-              {t.seconds > 0 ? fmtHM(t.seconds) : "0 分钟"}
-            </Text>
-            <Text font="caption2" foregroundStyle={T.faint}>
-              {`${t.workCount} 部作品 · ${t.trackCount} 个单集`}
-            </Text>
+            <HStack frame={{ maxWidth: Infinity }} alignment="center">
+              <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity, alignment: "leading" }}>
+                <Text font="caption" fontWeight="semibold" foregroundStyle={T.accentText}>
+                  累计收听
+                </Text>
+                <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
+                  {t.seconds > 0 ? fmtHM(t.seconds) : "0 分钟"}
+                </Text>
+              </VStack>
+              <ZStack
+                frame={{ width: 46, height: 46 }}
+                mask={<Rectangle fill="#FFFFFF" clipShape={shape(23)} />}
+              >
+                <Rectangle fill={T.accentSoft} frame={{ width: 46, height: 46 }} clipShape={shape(23)} />
+                <Image systemName="headphones" font="title3" fontWeight="semibold" foregroundStyle={T.accent} />
+              </ZStack>
+            </HStack>
+            <Rectangle fill={T.border} frame={{ maxWidth: Infinity, height: 0.5 }} />
+            <HStack spacing={16} frame={{ maxWidth: Infinity }}>
+              <HStack spacing={4}>
+                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
+                  {String(t.workCount)}
+                </Text>
+                <Text font="caption2" foregroundStyle={T.faint}>
+                  部作品
+                </Text>
+              </HStack>
+              <HStack spacing={4}>
+                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
+                  {String(t.trackCount)}
+                </Text>
+                <Text font="caption2" foregroundStyle={T.faint}>
+                  个单集
+                </Text>
+              </HStack>
+              <HStack spacing={4}>
+                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
+                  {String(library.favorites.length)}
+                </Text>
+                <Text font="caption2" foregroundStyle={T.faint}>
+                  部收藏
+                </Text>
+              </HStack>
+              <Spacer />
+            </HStack>
           </VStack>
 
           <GroupLabel text="收听" />

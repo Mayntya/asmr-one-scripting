@@ -6,12 +6,22 @@ import type { WikiCollection, WikiCollectionDetail, WikiPick } from "../lib/wiki
 import { glass, shape, usePalette } from "../lib/theme"
 import { WorkDetail } from "./WorkDetail"
 
-/** RJ → asmr.one 的作品对象。找不到就返回 null，行照样显示，只是点不进去。 */
+const rjCache = new Map<string, Work | null>()
+
+/** RJ → asmr.one 的作品对象（带内存缓存）。找不到就返回 null，行照样显示，只是点不进去。 */
 async function resolve(rj: string): Promise<Work | null> {
-  const want = String(parseInt(rj.replace(/^RJ/i, ""), 10))
+  const key = rj.toUpperCase()
+  if (rjCache.has(key)) return rjCache.get(key) ?? null
+  const want = String(parseInt(key.replace(/^RJ/i, ""), 10))
   try {
-    const r = await searchWorks(rj, 1, "release", 8)
-    return r.works.find((w) => String(w.id) === want) ?? null
+    const r = await searchWorks(key, 1, "release", 8)
+    const hit = r.works.find((w) => String(w.id) === want) ?? null
+    rjCache.set(key, hit)
+    if (rjCache.size > 200) {
+      const first = rjCache.keys().next().value
+      if (first != null) rjCache.delete(first)
+    }
+    return hit
   } catch {
     return null
   }
@@ -39,11 +49,24 @@ function PickRow({ pick, work }: { pick: WikiPick; work: Work | null | undefined
     <HStack spacing={12} padding={10} frame={{ maxWidth: Infinity }} background={T.rowBg} clipShape={shape(16)}>
       <Cover work={work} T={T} />
       <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
-        <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text} lineLimit={2}>
+        <Text
+          font="subheadline"
+          fontWeight="semibold"
+          foregroundStyle={T.text}
+          lineLimit={2}
+          multilineTextAlignment="leading"
+          frame={{ maxWidth: Infinity, alignment: "leading" }}
+        >
           {pick.title}
         </Text>
         {pick.why.length > 0 ? (
-          <Text font="caption" foregroundStyle={T.sub} lineLimit={3}>
+          <Text
+            font="caption"
+            foregroundStyle={T.sub}
+            lineLimit={3}
+            multilineTextAlignment="leading"
+            frame={{ maxWidth: Infinity, alignment: "leading" }}
+          >
             {pick.why}
           </Text>
         ) : null}
@@ -79,11 +102,19 @@ export function WikiCollectionPage({ slug }: { slug: string }) {
           return
         }
         setDetail(d)
-        d.picks.forEach((p) => {
-          resolve(p.rj).then((w) => {
-            if (live) setWorks((prev) => ({ ...prev, [p.rj]: w }))
-          })
-        })
+        // 控制 3 路并发，避免一次轰炸过多搜索请求
+        ;(async () => {
+          const queue = d.picks.slice()
+          const worker = async () => {
+            while (live && queue.length > 0) {
+              const p = queue.shift()
+              if (p == null) break
+              const w = await resolve(p.rj)
+              if (live) setWorks((prev) => ({ ...prev, [p.rj]: w }))
+            }
+          }
+          await Promise.all([worker(), worker(), worker()])
+        })()
       })
       .catch(() => {
         if (live) setFailed(true)
@@ -144,11 +175,24 @@ function CollectionRow({ item }: { item: WikiCollection }) {
         background={T.rowBg}
         clipShape={shape(16)}
       >
-        <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text} lineLimit={2}>
+        <Text
+          font="subheadline"
+          fontWeight="semibold"
+          foregroundStyle={T.text}
+          lineLimit={2}
+          multilineTextAlignment="leading"
+          frame={{ maxWidth: Infinity, alignment: "leading" }}
+        >
           {item.title}
         </Text>
         {item.blurb.length > 0 ? (
-          <Text font="caption" foregroundStyle={T.sub} lineLimit={2}>
+          <Text
+            font="caption"
+            foregroundStyle={T.sub}
+            lineLimit={2}
+            multilineTextAlignment="leading"
+            frame={{ maxWidth: Infinity, alignment: "leading" }}
+          >
             {item.blurb}
           </Text>
         ) : null}

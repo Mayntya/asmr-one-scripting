@@ -180,8 +180,6 @@ function fileSize(path: string): number {
   }
 }
 
-const AUDIO_EXT = /\.(mp3|wav|flac|m4a|ogg|opus|aac|ape)$/i
-
 /** 音频取真实扩展名；mp4 这类视频也照实返回，别冒充 mp3。 */
 export function audioExt(title: string): string {
   const m = title.match(/\.([a-z0-9]{1,5})$/i)
@@ -334,6 +332,26 @@ function start(task: Task) {
   task.state = "running"
   task.ratio = 0
   emit()
+
+  let settled = false
+  const settle = (err?: any) => {
+    if (settled) return
+    settled = true
+    if (err == null) {
+      const sz = fileSize(task.dest)
+      upsertTrack(task.work, task, sz)
+      finishTask(task)
+      return
+    }
+    // 已经在 tasks 里被移除的，就是用户主动取消，不报错
+    if (!tasks.some((t) => t.id === task.id)) {
+      pump()
+      return
+    }
+    lastError = { workId: task.workId, message: String(err?.message ?? err) }
+    finishTask(task)
+  }
+
   downloadOne(
     task.url,
     task.dest,
@@ -345,14 +363,16 @@ function start(task: Task) {
       task.cancel = cancel
     }
   )
+    .then(() => settle())
+    .catch((e: any) => settle(e))
 
   // 后台会话偶尔会把 onFinish 弄丢，进度长时间不动就当成失败，别占着并发槽
   const watch = async () => {
     let lastRatio = -1
     let stalls = 0
-    while (tasks.some((t) => t.id === task.id) && task.state === "running") {
+    while (!settled && tasks.some((t) => t.id === task.id) && task.state === "running") {
       await new Promise<void>((r) => setTimeout(r, 15000))
-      if (!tasks.some((t) => t.id === task.id)) return
+      if (settled || !tasks.some((t) => t.id === task.id)) return
       if (task.ratio !== lastRatio) {
         lastRatio = task.ratio
         stalls = 0
@@ -360,30 +380,14 @@ function start(task: Task) {
       }
       stalls += 1
       if (stalls < 8) continue
-      lastError = { workId: task.workId, message: "下载卡住了，已跳过" }
       try {
         task.cancel()
       } catch {}
-      tasks = tasks.filter((t) => t.id !== task.id)
-      finishTask(task)
+      settle(new Error("下载卡住了，已跳过"))
       return
     }
   }
   watch()
-    .then(() => {
-      const sz = fileSize(task.dest)
-      upsertTrack(task.work, task, sz)
-      finishTask(task)
-    })
-    .catch((e: any) => {
-      // 已经在 tasks 里被移除的，就是用户主动取消，不报错
-      if (!tasks.some((t) => t.id === task.id)) {
-        pump()
-        return
-      }
-      lastError = { workId: task.workId, message: String(e?.message ?? e) }
-      finishTask(task)
-    })
 }
 
 function makeDir(workId: number) {

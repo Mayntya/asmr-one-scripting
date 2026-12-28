@@ -230,20 +230,6 @@ function validSettingValue(key: string, v: any): boolean {
   }
 }
 
-function buildLocalSettings(): Record<string, SettingEntry> {
-  const out: Record<string, SettingEntry> = {}
-  for (const key of SYNC_SETTING_KEYS) {
-    let v: any = null
-    try {
-      v = Storage.get<any>(key)
-    } catch {}
-    if (v === null || v === undefined) continue
-    if (!validSettingValue(key, v)) continue
-    out[key] = { v, at: settingStamp(key) }
-  }
-  return out
-}
-
 /** 远端有更新的设置就落到本机。返回合并后的设置表 + 哪些项来自远端。 */
 function mergeSettings(remote: any): { out: Record<string, SettingEntry>; changed: string[] } {
   const out: Record<string, SettingEntry> = {}

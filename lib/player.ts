@@ -326,7 +326,7 @@ class PlayerController {
         MediaPlayer.nowPlayingInfo = null
         return
       }
-      const stamp = `${work.id}|${this.state.index}|${this.state.playing ? 1 : 0}|${Math.floor(this.state.time)}|${Math.floor(
+      const stamp = `${work.id}|${this.state.index}|${this.state.playing ? 1 : 0}|${this.state.rate}|${Math.floor(this.state.time)}|${Math.floor(
         this.state.duration
       )}`
       if (!force && stamp === this.lastNowPlaying) return
@@ -335,7 +335,7 @@ class PlayerController {
         title: track.title || work.title,
         artist: work.circle,
         albumTitle: work.title,
-        playbackRate: this.state.playing ? 1 : 0,
+        playbackRate: this.state.playing ? this.state.rate : 0,
         elapsedPlaybackTime: Math.max(0, Math.floor(this.state.time)),
         playbackDuration: Math.max(0, Math.floor(this.state.duration)),
         artwork: this.artwork ?? undefined,
@@ -589,6 +589,7 @@ class PlayerController {
       Storage.set(RATE_KEY, r)
     } catch {}
     if (mark) markSetting(RATE_KEY)
+    this.syncNowPlaying(true)
     this.emit()
   }
 

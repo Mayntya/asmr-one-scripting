@@ -120,7 +120,8 @@ export function FavoritesPage({
                 foregroundStyle={on ? T.onAccent : T.sub}
                 padding={{ horizontal: 14, vertical: 7 }}
                 background={on ? T.accent : T.card}
-                clipShape={{ type: "rect", cornerRadius: 9 }}
+                border={on ? undefined : { style: T.border, width: 0.5 }}
+                clipShape="capsule"
                 contentShape="rect"
                 onTapGesture={() => setSeg(s.key)}
               >
@@ -308,6 +309,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
                           aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
                           frame={{ width: 60, height: 45 }}
                           clipShape={shape(10)}
+                          mask={<Rectangle fill="#FFFFFF" clipShape={shape(10)} />}
                           placeholder={<Rectangle fill={T.rowBgHi} frame={{ width: 60, height: 45 }} />}
                         />
                         <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>

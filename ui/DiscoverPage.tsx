@@ -13,11 +13,12 @@ import {
   VStack,
   ZStack,
   useEffect,
+  useMemo,
   useState,
 } from "scripting"
 import type { SortKey, Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
-import { shape, usePalette } from "../lib/theme"
+import { glass, shape, usePalette } from "../lib/theme"
 import { isMac } from "../lib/platform"
 import {
   CIRCLE_H,
@@ -129,6 +130,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     loadHome()
     load("", "new", 1)
+    return () => {
+      if (debounceId != null) {
+        clearTimeout(debounceId)
+        debounceId = null
+      }
+    }
   }, [])
 
   const submit = (kw: string) => {
@@ -149,20 +156,28 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
     }, 420)
   }
 
-  const fresh = pool.slice(0, 40)
-  const hot = pool
-    .slice()
-    .sort((a, b) => b.dlCount - a.dlCount)
-    .slice(0, 12)
-  const cvs = rankNames(pool, "vas", 14)
-  const circles = rankNames(pool, "circle", 10)
-  const tags = seededSample(rankNames(pool, "tags", 40), 16, seed)
-  const shelves = [
-    { title: "最新上架", works: fresh.slice(0, 12) },
-    { title: "评分最高", works: best },
-  ].filter((s) => s.works.length > 0)
+  const fresh = useMemo(() => pool.slice(0, 40), [pool])
+  const hot = useMemo(
+    () =>
+      pool
+        .slice()
+        .sort((a, b) => b.dlCount - a.dlCount)
+        .slice(0, 12),
+    [pool]
+  )
+  const cvs = useMemo(() => rankNames(pool, "vas", 14), [pool])
+  const circles = useMemo(() => rankNames(pool, "circle", 10), [pool])
+  const tags = useMemo(() => seededSample(rankNames(pool, "tags", 40), 16, seed), [pool, seed])
+  const shelves = useMemo(
+    () =>
+      [
+        { title: "最新上架", works: fresh.slice(0, 12) },
+        { title: "评分最高", works: best },
+      ].filter((s) => s.works.length > 0),
+    [fresh, best]
+  )
 
-  const weekly = newBest(fresh, best)
+  const weekly = useMemo(() => newBest(fresh, best), [fresh, best])
 
   const row = (title: string, right: string | undefined, h: number, children: any) => (
     <VStack spacing={10} frame={{ maxWidth: Infinity }}>
@@ -204,6 +219,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         <HStack
           spacing={8}
           padding={{ horizontal: 12, vertical: 10 }}
+          glassEffect={glass(16)}
           background={T.card}
           border={{ style: T.border, width: 0.6 }}
           clipShape={shape(16)}
@@ -299,12 +315,14 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         <HStack spacing={8} frame={{ maxWidth: Infinity }}>
           {ORDERS.map((o) => (
             <Text
+              key={o.key}
               font="subheadline"
               fontWeight="semibold"
-              foregroundStyle={order === o.key ? T.text : T.sub}
+              foregroundStyle={order === o.key ? T.onAccent : T.sub}
               padding={{ horizontal: 14, vertical: 7 }}
               background={order === o.key ? T.accent : T.card}
-              clipShape={{ type: "rect", cornerRadius: 9 }}
+              border={order === o.key ? undefined : { style: T.border, width: 0.5 }}
+              clipShape="capsule"
               contentShape="rect"
               onTapGesture={() => {
                 if (o.key === order) return
@@ -326,11 +344,11 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
             // 宽屏：自适应列数，iPhone 上不会走到这里
             <LazyVGrid columns={[{ size: { type: "adaptive", min: 360 }, spacing: 8 }]} spacing={8}>
               {works.map((w) => (
-                <WorkRowBig work={w} />
+                <WorkRowBig key={w.id} work={w} />
               ))}
             </LazyVGrid>
           ) : (
-            works.map((w) => <WorkRowBig work={w} />)
+            works.map((w) => <WorkRowBig key={w.id} work={w} />)
           )}
         </VStack>
 

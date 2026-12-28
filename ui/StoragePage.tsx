@@ -1,4 +1,4 @@
-import { Group, Navigation, Rectangle, ScrollView, Text, VStack, ZStack, useEffect, useState } from "scripting"
+import { Group, HStack, Image, Navigation, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from "scripting"
 import { present } from "../lib/platform"
 import { library } from "../lib/store"
 import { fmtHM, totals } from "../lib/stats"
@@ -24,14 +24,20 @@ function dayOf(at: number | undefined): string | null {
 
 export function StoragePage() {
   const T = usePalette()
-  const t = totals()
-  const size = library.rawSize
-  const hisCount = library.history.length
-  const recCount = library.tracks.length
+  const [libVer, setLibVer] = useState(0)
   const [ask, setAsk] = useState<string | null>(null)
   const [offWorks, setOffWorks] = useState<OfflineWork[]>(offlineList())
   const [jobs, setJobs] = useState<WorkProgress[]>(activeJobs())
   const offBytes = offlineBytes()
+
+  useEffect(() => {
+    return library.subscribe(() => setLibVer((v) => v + 1))
+  }, [])
+
+  const t = useMemo(() => totals(), [libVer])
+  const size = useMemo(() => library.rawSize, [libVer])
+  const hisCount = library.history.length
+  const recCount = library.tracks.length
 
   useEffect(() => {
     const up = () => {
@@ -74,24 +80,40 @@ export function StoragePage() {
 
         <VStack
           alignment="leading"
-          spacing={3}
-          padding={{ horizontal: 16, vertical: 16 }}
+          spacing={12}
+          padding={{ horizontal: 18, vertical: 18 }}
           frame={{ maxWidth: Infinity, alignment: "leading" }}
           background={T.card}
-          clipShape={shape(16)}
+          border={{ style: T.border, width: 0.6 }}
+          clipShape={shape(18)}
         >
-          <Text font="footnote" foregroundStyle={T.faint}>
-            本机数据
-          </Text>
-          <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
-            {fmtBytes(size + offBytes)}
-          </Text>
-          <Text font="caption2" foregroundStyle={T.faint}>
-            {`${t.workCount} 部作品 · ${recCount} 条收听记录`}
-          </Text>
-          <Text font="caption2" foregroundStyle={T.faint}>
-            {offWorks.length > 0 ? `含离线音频 ${fmtBytes(offBytes)}` : "还没有离线缓存"}
-          </Text>
+          <HStack frame={{ maxWidth: Infinity }} alignment="center">
+            <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity, alignment: "leading" }}>
+              <Text font="caption" fontWeight="semibold" foregroundStyle={T.accentText}>
+                本机数据
+              </Text>
+              <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
+                {fmtBytes(size + offBytes)}
+              </Text>
+            </VStack>
+            <ZStack
+              frame={{ width: 46, height: 46 }}
+              mask={<Rectangle fill="#FFFFFF" clipShape={shape(23)} />}
+            >
+              <Rectangle fill={T.accentSoft} frame={{ width: 46, height: 46 }} clipShape={shape(23)} />
+              <Image systemName="internaldrive" font="title3" fontWeight="semibold" foregroundStyle={T.accent} />
+            </ZStack>
+          </HStack>
+          <Rectangle fill={T.border} frame={{ maxWidth: Infinity, height: 0.5 }} />
+          <HStack spacing={14} frame={{ maxWidth: Infinity }}>
+            <Text font="caption2" foregroundStyle={T.sub}>
+              {`${t.workCount} 部作品 · ${recCount} 条记录`}
+            </Text>
+            <Spacer />
+            <Text font="caption2" fontWeight="semibold" foregroundStyle={offWorks.length > 0 ? T.accentText : T.faint}>
+              {offWorks.length > 0 ? `离线 ${fmtBytes(offBytes)}` : "无离线缓存"}
+            </Text>
+          </HStack>
         </VStack>
 
         <GroupLabel text="播放记录" />

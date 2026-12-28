@@ -66,24 +66,30 @@ const PANEL_W = clamp(typeof PARAM.width === "number" ? PARAM.width : 380, 320, 
 const PANEL_H = clamp(typeof PARAM.height === "number" ? PARAM.height : 520, 220, 900)
 const SHOW_TITLE = PARAM.title !== false
 
-function readNow(): Now | null {
+function readRaw(key: string): string {
   try {
-    const raw = Storage.get<string>(NOW_KEY, { shared: true })
-    if (typeof raw !== "string" || raw.length === 0) return null
-    return JSON.parse(raw) as Now
+    const raw = Storage.get<string>(key, { shared: true })
+    return typeof raw === "string" ? raw : ""
+  } catch {
+    return ""
+  }
+}
+
+function parseJson<T>(raw: string): T | null {
+  if (raw.length === 0) return null
+  try {
+    return JSON.parse(raw) as T
   } catch {
     return null
   }
 }
 
+function readNow(): Now | null {
+  return parseJson<Now>(readRaw(NOW_KEY))
+}
+
 function readQueue(): Queue | null {
-  try {
-    const raw = Storage.get<string>(QUEUE_KEY, { shared: true })
-    if (typeof raw !== "string" || raw.length === 0) return null
-    return JSON.parse(raw) as Queue
-  } catch {
-    return null
-  }
+  return parseJson<Queue>(readRaw(QUEUE_KEY))
 }
 
 function isActive(n: Now | null): n is Now {
@@ -229,16 +235,27 @@ function Panel() {
 
   useEffect(() => {
     let alive = true
+    let timer: any = null
+    let lastNowRaw = readRaw(NOW_KEY)
+    let lastQueueRaw = readRaw(QUEUE_KEY)
     const tick = () => {
       if (!alive) return
-      setNow(readNow())
-      setQueue(readQueue())
-      setTimeout(tick, 500)
+      const nr = readRaw(NOW_KEY)
+      if (nr !== lastNowRaw) {
+        lastNowRaw = nr
+        setNow(parseJson<Now>(nr))
+      }
+      const qr = readRaw(QUEUE_KEY)
+      if (qr !== lastQueueRaw) {
+        lastQueueRaw = qr
+        setQueue(parseJson<Queue>(qr))
+      }
+      timer = setTimeout(tick, 500)
     }
-    const id = setTimeout(tick, 500)
+    timer = setTimeout(tick, 500)
     return () => {
       alive = false
-      clearTimeout(id)
+      if (timer != null) clearTimeout(timer)
     }
   }, [])
 

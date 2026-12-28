@@ -15,6 +15,7 @@ asmr.one 客户端，用 [Scripting](https://scripting.fun) + 纯 TypeScript 写
 ## ✨ 功能
 
 - **播放**：后台 / 锁屏 / 控制中心 / 线控、断点续播、`.lrc` 字幕、封面取色动态背景、±15 秒、逐轨跳转、0.75×–2× 倍速、列表 / 单曲 / 随机 / 播完即停、省流音质
+- **桌面小组件**：iOS 主屏交互式小组件，全幅封面海报 + 底栏上一首 / 播放暂停 / 下一首控件，小 / 中 / 大号三尺寸，主题色跟随，点封面直接回到 App
 - **睡眠定时**：15 / 30 / 45 / 60 / 90 分钟，或「本轨播完就停」；最后 15 秒渐弱
 - **离线下载**：选轨下载，3 并发队列、杀进程可续、按作品归类；飞行模式也能播
 - **找作品**：近期热门、主题特集、新作速递、J-ASMR Wiki 专题、CV / 社团 / 标签分类，标题 / 社团 / CV / `$tag:耳かき$` 搜索
@@ -45,7 +46,7 @@ asmr.one 客户端，用 [Scripting](https://scripting.fun) + 纯 TypeScript 写
 
 ## 🔧 代码
 
-`index.tsx` 入口；`lib/` 放接口、播放、离线、收藏、WebDAV、统计、主题、字幕、更新和 Mac 桥接；`ui/` 页面一个文件一屏；`mac_menu_bar_status.tsx` 是 Mac 菜单栏脚本。数据在本机 `Documents/asmr-library.json` 和 App Group 的 `asmr-offline/`。
+`index.tsx` 入口；`lib/` 放接口、播放、离线、收藏、WebDAV、统计、主题、字幕、更新、小组件桥接和 Mac 桥接；`ui/` 页面一个文件一屏；`widget.tsx` + `app_intents.tsx` 是 iOS 桌面交互小组件与播放控制 Intent，`mac_menu_bar_status.tsx` 是 Mac 菜单栏脚本。数据在本机 `Documents/asmr-library.json` 和 App Group 的 `asmr-offline/`。
 
 ## ⚠️ 免责
 

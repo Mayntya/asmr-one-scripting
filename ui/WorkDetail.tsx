@@ -12,6 +12,7 @@ import {
   ZStack,
   NavigationStack,
   useEffect,
+  useMemo,
   useState,
 } from "scripting"
 import { isMac, present } from "../lib/platform"
@@ -63,6 +64,18 @@ export function WorkDetail({ work }: { work: Work }) {
   const [, setTick] = useState(0)
   const [ask, setAsk] = useState<"del" | "cancel" | null>(null)
   const [reload, setReload] = useState(0)
+  const [nowKey, setNowKey] = useState<string>(() =>
+    player.state.work?.id === work.id ? (player.current?.key ?? "") : ""
+  )
+
+  useEffect(() => {
+    const sync = () => {
+      const k = player.state.work?.id === work.id ? (player.current?.key ?? "") : ""
+      setNowKey((prev) => (prev === k ? prev : k))
+    }
+    sync()
+    return player.subscribe(sync)
+  }, [work.id])
 
   useEffect(() => {
     const up = () => {
@@ -108,8 +121,8 @@ export function WorkDetail({ work }: { work: Work }) {
     }
   }, [work.id, reload])
 
-  const audio = flattenAudio(tracks)
-  const rows = buildRows(tracks, { n: 0 }, [])
+  const audio = useMemo(() => flattenAudio(tracks), [tracks])
+  const rows = useMemo(() => buildRows(tracks, { n: 0 }, []), [tracks])
 
   /** 详情页只摆得下前几条，剩下的点 +N 开个单子看全。 */
   const openAll = (kind: TagKind, values: string[]) =>
@@ -187,6 +200,7 @@ export function WorkDetail({ work }: { work: Work }) {
               aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
               frame={{ width: 460, height: 345 }}
               clipShape={shape(20)}
+              mask={<Rectangle fill="#FFFFFF" clipShape={shape(20)} />}
               placeholder={<Rectangle fill={T.card} frame={{ width: 460, height: 345 }} />}
               shadow={{ color: "rgba(0,0,0,0.7)", radius: 26, y: 12 }}
             />
@@ -200,6 +214,7 @@ export function WorkDetail({ work }: { work: Work }) {
             aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
             frame={{ maxWidth: "infinity", height: 258 }}
             clipShape={shape(20)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(20)} />}
             placeholder={<Rectangle fill={T.card} frame={{ maxWidth: "infinity", height: 258 }} />}
             shadow={{ color: "rgba(0,0,0,0.7)", radius: 26, y: 12 }}
           />
@@ -224,6 +239,7 @@ export function WorkDetail({ work }: { work: Work }) {
             frame={{ maxWidth: Infinity }}
             background={T.accent}
             clipShape={shape(26)}
+            shadow={{ color: T.accentSoft, radius: 14, y: 6 }}
             contentShape="rect"
             onTapGesture={() => {
               if (audio.length === 0) return
@@ -416,10 +432,10 @@ export function WorkDetail({ work }: { work: Work }) {
           ) : null
         })()}
 
-        {rows.map((row) =>
+        {rows.map((row, ri) =>
           row.kind === "folder" ? (
-            <HStack spacing={8} padding={{ top: 12, bottom: 2 }} frame={{ maxWidth: Infinity }} alignment="center">
-              <Image systemName="folder" font="caption" foregroundStyle={T.faint} />
+            <HStack key={`f-${ri}-${row.title}`} spacing={8} padding={{ top: 12, bottom: 2 }} frame={{ maxWidth: Infinity }} alignment="center">
+              <Image systemName="folder.fill" font="caption" foregroundStyle={T.accentText} />
               <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text}>
                 {row.title}
               </Text>
@@ -428,35 +444,50 @@ export function WorkDetail({ work }: { work: Work }) {
               </Text>
               <Spacer />
             </HStack>
-          ) : (
+          ) : (() => {
+            const active = nowKey.length > 0 && row.track.key === nowKey
+            return (
             <HStack
+              key={row.track.key}
               spacing={12}
               padding={{ horizontal: 12, vertical: 13 }}
-              background={T.rowBg}
+              background={active ? T.accentSoft : T.rowBg}
+              border={active ? { style: T.accent, width: 0.7 } : undefined}
               clipShape={shape(16)}
               frame={{ maxWidth: Infinity }}
               contentShape="rect"
               onTapGesture={() => play(row.track)}
             >
-              <Text
-                font="caption"
-                fontWeight="medium"
-                foregroundStyle={T.faint}
-                multilineTextAlignment="center"
-                frame={{ width: 22 }}
-              >
-                {row.index + 1}
-              </Text>
+              {active ? (
+                <Image
+                  systemName="waveform"
+                  font="caption"
+                  fontWeight="semibold"
+                  foregroundStyle={T.accentText}
+                  frame={{ width: 22 }}
+                />
+              ) : (
+                <Text
+                  font="caption"
+                  fontWeight="medium"
+                  foregroundStyle={T.faint}
+                  multilineTextAlignment="center"
+                  frame={{ width: 22 }}
+                >
+                  {row.index + 1}
+                </Text>
+              )}
               <Text
                 font="subheadline"
-                foregroundStyle={T.subText}
+                fontWeight={active ? "semibold" : "regular"}
+                foregroundStyle={active ? T.accentText : T.subText}
                 multilineTextAlignment="leading"
                 lineLimit={2}
                 frame={{ maxWidth: Infinity, alignment: "leading" }}
               >
                 {row.track.title.replace(/\.mp3$/i, "")}
               </Text>
-              <Text font="caption2" foregroundStyle={T.faint}>
+              <Text font="caption2" foregroundStyle={active ? T.accentText : T.faint}>
                 {formatDuration(row.track.duration)}
               </Text>
               <HStack
@@ -468,7 +499,8 @@ export function WorkDetail({ work }: { work: Work }) {
                 {trackBadge(row.track.key)}
               </HStack>
             </HStack>
-          )
+            )
+          })()
         )}
       </VStack>
     </ScrollView>

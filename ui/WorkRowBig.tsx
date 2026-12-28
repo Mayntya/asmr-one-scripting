@@ -23,6 +23,7 @@ export function WorkRowBig({ work }: { work: Work }) {
             aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
             frame={{ width: 100, height: 75 }}
             clipShape={shape(10)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(10)} />}
             placeholder={<Rectangle fill={T.rowBgHi} frame={{ width: 100, height: 75 }} />}
           />
           <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>

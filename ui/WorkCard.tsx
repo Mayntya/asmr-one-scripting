@@ -24,6 +24,7 @@ export function WorkCard({ work }: { work: Work }) {
             aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
             frame={{ width: 76, height: 57 }}
             clipShape={shape(16)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(16)} />}
             placeholder={<Rectangle fill={T.rowBgHi} frame={{ width: 76, height: 57 }} />}
           />
           <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
@@ -47,7 +48,9 @@ export function WorkCard({ work }: { work: Work }) {
                 {`★ ${work.rate.toFixed(2)}`}
               </Text>
               <Text font="caption2" foregroundStyle={T.faint}>
-                {`${(work.dlCount / 1000).toFixed(0)}k DL`}
+                {work.dlCount >= 1000
+                  ? `${(work.dlCount / 1000).toFixed(1).replace(/\.0$/, "")}k DL`
+                  : `${work.dlCount} DL`}
               </Text>
               <Spacer />
               <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>

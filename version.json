@@ -1,6 +1,6 @@
 {
-  "version": "2.4.2",
-  "date": "2026-12-22",
-  "notes": "Mac 修复：文件权限未开启时收藏 / 历史 / 断点回退到本地存储（重新进入可接着上次的曲目）；详情页封面不再被裁成横条",
+  "version": "2.5.0",
+  "date": "2026-12-28",
+  "notes": "新增 iOS 桌面交互小组件（全幅封面 + 播放控件，小/中/大号）；修复下载完成逻辑与云端同步墓碑；播放页正在播放曲目高亮、卡片角标与多页 UI 细节优化",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

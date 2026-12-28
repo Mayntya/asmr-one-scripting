@@ -111,16 +111,43 @@ function decode(s: string): string {
     .trim()
 }
 
+const REQ_TIMEOUT = 10000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      reject(new Error("请求超时"))
+    }, ms)
+    p.then((v) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve(v)
+    }).catch((e) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      reject(e)
+    })
+  })
+}
+
 async function getHtml(path: string): Promise<string | null> {
   try {
-    const res = await fetch(HOST + path, {
-      headers: {
-        Accept: "text/html",
-        "Accept-Language": "zh-CN,zh;q=0.9",
-      },
-    })
+    const res = await withTimeout(
+      fetch(HOST + path, {
+        headers: {
+          Accept: "text/html",
+          "Accept-Language": "zh-CN,zh;q=0.9",
+        },
+      }),
+      REQ_TIMEOUT
+    )
     if (!res.ok) return null
-    return await res.text()
+    return await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
   } catch {
     return null
   }

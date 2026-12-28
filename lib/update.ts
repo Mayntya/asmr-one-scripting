@@ -44,8 +44,6 @@ export interface UpdateState {
   error: string | null
 }
 
-const EMPTY_RELEASE: Release = { version: "", notes: "", download: PKG_URL, date: "" }
-
 export function currentVersion(): string {
   try {
     const v = Script.metadata?.version

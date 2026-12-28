@@ -1,5 +1,5 @@
 import { Device, HStack, Image, NavigationLink, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useState } from "scripting"
-import { searchWorks, type Work } from "../lib/api"
+import { formatDuration, searchWorks, type Work } from "../lib/api"
 import { loadMesh, meshFor, type Mesh } from "../lib/artwork"
 import { circleTone, cvTone, tagTone, toneColors } from "../lib/palette"
 import { isMac } from "../lib/platform"
@@ -19,15 +19,41 @@ export function LaneCard({ work, width = LANE_W }: { work: Work; width?: number 
   return (
     <NavigationLink destination={<WorkDetail work={work} />} buttonStyle="plain">
       <VStack alignment="leading" spacing={7} frame={{ width }}>
-        <Image
-          imageUrl={work.cover || work.thumb}
-          resizable
-          scaleToFill
-          aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+        <ZStack
           frame={{ width, height: h }}
-          clipShape={shape(16)}
-          placeholder={<Rectangle fill={T.rowBgHi} frame={{ width, height: h }} />}
-        />
+          alignment="bottomTrailing"
+          mask={<Rectangle fill="#FFFFFF" clipShape={shape(16)} />}
+        >
+          <Image
+            imageUrl={work.cover || work.thumb}
+            resizable
+            scaleToFill
+            aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+            frame={{ width, height: h }}
+            placeholder={<Rectangle fill={T.rowBgHi} frame={{ width, height: h }} />}
+          />
+          {work.duration > 0 || work.rate > 0 ? (
+            <HStack spacing={0} padding={{ trailing: 8, bottom: 8 }}>
+              <HStack
+                spacing={5}
+                padding={{ horizontal: 7, vertical: 3 }}
+                background="rgba(0,0,0,0.62)"
+                clipShape="capsule"
+              >
+                {work.rate > 0 ? (
+                  <Text font="caption2" fontWeight="semibold" foregroundStyle="#FFD166">
+                    {`★ ${work.rate.toFixed(1)}`}
+                  </Text>
+                ) : null}
+                {work.duration > 0 ? (
+                  <Text font="caption2" fontWeight="medium" foregroundStyle="rgba(255,255,255,0.92)">
+                    {formatDuration(work.duration)}
+                  </Text>
+                ) : null}
+              </HStack>
+            </HStack>
+          ) : null}
+        </ZStack>
         <Text
           font="subheadline"
           fontWeight="semibold"
@@ -446,7 +472,11 @@ export function CvBubble({ name, count }: { name: string; count: number }) {
   return (
     <NavigationLink destination={<TagPage kind="cv" value={name} />} buttonStyle="plain">
       <VStack spacing={6} frame={{ width: CV_W }}>
-        <ZStack frame={{ width: 64, height: 64 }} background={c.bg} clipShape={shape(32)}>
+        <ZStack
+          frame={{ width: 64, height: 64 }}
+          mask={<Rectangle fill="#FFFFFF" clipShape={shape(32)} />}
+        >
+          <Rectangle fill={c.bg} frame={{ width: 64, height: 64 }} clipShape={shape(32)} />
           <Text font="title2" fontWeight="bold" foregroundStyle={c.fg}>
             {name.slice(0, 1)}
           </Text>
@@ -494,7 +524,11 @@ export function CircleTile({ name, count }: { name: string; count: number }) {
         border={{ style: T.border, width: 0.6 }}
         clipShape={shape(14)}
       >
-        <Image systemName="building.2.fill" font="caption" foregroundStyle={c.fg} />
+        <HStack frame={{ maxWidth: Infinity }} alignment="center">
+          <Image systemName="building.2.fill" font="caption" foregroundStyle={c.fg} />
+          <Spacer />
+          <Image systemName="chevron.right" font="caption2" foregroundStyle={T.faint} />
+        </HStack>
         <Spacer />
         <Text
           font="footnote"

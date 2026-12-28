@@ -42,7 +42,6 @@ interface LibraryData {
   tracks: ListenRecord[]
   hours: number[]
   totalSeconds: number
-  works: Work[]
   progress: Record<string, number>
   /** —— 同步辅助 —— 每一项的发生时间（毫秒），以及删除墓碑。没有它们多端合并就分不清谁新。 */
   favAt: Record<string, number>
@@ -61,7 +60,6 @@ function emptyData(): LibraryData {
     tracks: [],
     hours: new Array(24).fill(0),
     totalSeconds: 0,
-    works: [],
     progress: {},
     favAt: {},
     favDel: {},
@@ -120,23 +118,41 @@ export interface LibrarySync {
 const FILE = FileManager.documentsDirectory + "asmr-library.json"
 /** 文件写不进去（Mac 脚本没开文件权限）时的兜底键。 */
 const FALLBACK_KEY = "asmr.library.fallback"
+/** 浏览作品缓存单独落盘，避免播放中每 5 秒保存进度时跟着序列化几百 KB。 */
+const WORKS_FILE = FileManager.documentsDirectory + "asmr-works-cache.json"
+const WORKS_FALLBACK_KEY = "asmr.works.fallback"
+const MAX_CACHED_WORKS = 500
 
 class Library {
   data: LibraryData = emptyData()
+  private worksCache: Work[] = []
   private listeners = new Set<() => void>()
   private pending = 0
+  private worksTimer: any = null
+  private worksDirty = false
 
   constructor() {
     this.load()
   }
 
   private load() {
+    const asWork = (w: any): Work => fixWorkHosts(w as Work)
+    try {
+      const rawWorks = readDataFile(WORKS_FILE, WORKS_FALLBACK_KEY)
+      if (rawWorks != null) {
+        const parsedWorks = JSON.parse(rawWorks)
+        if (Array.isArray(parsedWorks)) {
+          this.worksCache = parsedWorks.slice(-MAX_CACHED_WORKS).map(asWork)
+        }
+      }
+    } catch {
+      this.worksCache = []
+    }
     try {
       const raw = readDataFile(FILE, FALLBACK_KEY)
       if (raw == null) return
       const parsed = JSON.parse(raw)
       const base = emptyData()
-      const asWork = (w: any): Work => fixWorkHosts(w as Work)
       this.data = {
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites.map(asWork) : base.favorites,
         liked: Array.isArray(parsed.liked)
@@ -160,7 +176,6 @@ class Library {
         hours:
           Array.isArray(parsed.hours) && parsed.hours.length === 24 ? parsed.hours.map((n: any) => Number(n) || 0) : base.hours,
         totalSeconds: Number(parsed.totalSeconds ?? 0) || 0,
-        works: Array.isArray(parsed.works) ? parsed.works.map(asWork) : [],
         progress: parsed.progress != null && typeof parsed.progress === "object" ? parsed.progress : {},
         favAt: stampMap(parsed.favAt),
         favDel: stampMap(parsed.favDel),
@@ -168,6 +183,11 @@ class Library {
         historyDel: stampMap(parsed.historyDel),
         progressAt: stampMap(parsed.progressAt),
         progressDel: stampMap(parsed.progressDel),
+      }
+      // 兼容老版本：把原来混在 asmr-library.json 里的 works 迁移到独立缓存文件
+      if (this.worksCache.length === 0 && Array.isArray(parsed.works) && parsed.works.length > 0) {
+        this.worksCache = parsed.works.slice(-MAX_CACHED_WORKS).map(asWork)
+        this.writeWorksNow()
       }
     } catch {
       this.data = emptyData()
@@ -182,6 +202,23 @@ class Library {
       writeDataFile(FILE, FALLBACK_KEY, JSON.stringify(this.data))
     } catch {}
     this.dirty = false
+  }
+
+  private writeWorksNow() {
+    try {
+      writeDataFile(WORKS_FILE, WORKS_FALLBACK_KEY, JSON.stringify(this.worksCache))
+    } catch {}
+    this.worksDirty = false
+  }
+
+  private saveWorks() {
+    this.worksDirty = true
+    if (this.worksTimer != null) return
+    this.worksTimer = setTimeout(() => {
+      this.worksTimer = null
+      if (!this.worksDirty) return
+      this.writeWorksNow()
+    }, 3000)
   }
 
   /** notify=true 立即落盘并通知；后台计数（播放中每几秒一次）合并成最多 2 秒写一次。 */
@@ -266,15 +303,15 @@ class Library {
     return this.data.totalSeconds
   }
 
-  /** 浏览过的作品总集，标签页 / CV 页的数据源。 */
+  /** 浏览过的作品缓存（独立落盘，供统计页反查）。 */
   get cachedWorks(): Work[] {
-    return this.data.works
+    return this.worksCache
   }
 
   cacheWorks(list: Work[]) {
     if (list.length === 0) return
     const map = new Map<number, Work>()
-    for (const w of this.data.works) map.set(w.id, w)
+    for (const w of this.worksCache) map.set(w.id, w)
     let added = 0
     for (const w of list) {
       const old = map.get(w.id)
@@ -288,20 +325,8 @@ class Library {
       added += 1
     }
     if (added === 0) return
-    this.data.works = Array.from(map.values()).slice(-2500)
-    this.save(false)
-  }
-
-  worksWithTag(tag: string): Work[] {
-    return this.data.works.filter((w) => w.tags.indexOf(tag) >= 0)
-  }
-
-  worksWithCv(name: string): Work[] {
-    return this.data.works.filter((w) => w.vas.indexOf(name) >= 0)
-  }
-
-  tagsOf(tag: string): number {
-    return this.worksWithTag(tag).length
+    this.worksCache = Array.from(map.values()).slice(-MAX_CACHED_WORKS)
+    this.saveWorks()
   }
 
   /** 上次听到哪里（秒）。 */
@@ -328,18 +353,23 @@ class Library {
   }
 
   get rawSize(): number {
-    try {
-      const s = readDataFile(FILE, FALLBACK_KEY)
-      if (s == null) return 0
+    const sizeOf = (file: string, fallbackKey: string): number => {
       try {
-        // 中文一个字两到三个字节，.length 会严重低估
-        return new TextEncoder().encode(s).length
+        if (FileManager.existsSync(file)) return FileManager.statSync(file).size
+      } catch {}
+      try {
+        const s = readDataFile(file, fallbackKey)
+        if (s == null) return 0
+        try {
+          return new TextEncoder().encode(s).length
+        } catch {
+          return s.length * 2
+        }
       } catch {
-        return s.length * 2
+        return 0
       }
-    } catch {
-      return 0
     }
+    return sizeOf(FILE, FALLBACK_KEY) + sizeOf(WORKS_FILE, WORKS_FALLBACK_KEY)
   }
 
   isFavorite(id: number): boolean {
@@ -363,7 +393,7 @@ class Library {
     return true
   }
 
-  /** 和服务端收藏夹双向对齐：云端有的收进来，本地有云端没的推上去。 */
+  /** 和服务端收藏夹双向对齐：云端有的收进来（尊重本地删除墓碑），本地有云端没的推上去。 */
   async syncCloud(): Promise<boolean> {
     if (!isLoggedIn()) return false
     try {
@@ -371,14 +401,27 @@ class Library {
       const remoteIds = new Set(remote.map((w) => w.id))
       const local = this.data.favorites
       const localIds = new Set(local.map((w) => w.id))
+      const now = Date.now()
 
       const merged = [...local]
-      for (const w of remote) if (!localIds.has(w.id)) merged.push(w)
+      const toRemoveRemote: number[] = []
+      for (const w of remote) {
+        if (localIds.has(w.id)) continue
+        const idKey = String(w.id)
+        if ((this.data.favDel[idKey] ?? 0) > 0) {
+          // 本地近期取消过收藏，不再把云端旧项拉回来，顺手补删云端
+          toRemoveRemote.push(w.id)
+          continue
+        }
+        merged.push(w)
+        if (this.data.favAt[idKey] == null) this.data.favAt[idKey] = now
+      }
       this.data.favorites = merged
       this.save()
 
       const toPush = local.filter((w) => !remoteIds.has(w.id)).map((w) => w.id)
       if (toPush.length > 0) await pushCloudFavorite(toPush, true)
+      if (toRemoveRemote.length > 0) await pushCloudFavorite(toRemoveRemote, false)
       return true
     } catch {
       return false
@@ -484,15 +527,21 @@ class Library {
       this.saveTimer = null
     }
     this.writeNow()
+    if (this.worksTimer != null) {
+      clearTimeout(this.worksTimer)
+      this.worksTimer = null
+    }
+    if (this.worksDirty) this.writeWorksNow()
   }
 
   /** 网关换线了：把内存里所有封面地址改指当前 host，界面才会好。 */
   rehost() {
     const d = this.data
     d.favorites = d.favorites.map(fixWorkHosts)
-    d.works = d.works.map(fixWorkHosts)
+    this.worksCache = this.worksCache.map(fixWorkHosts)
     d.history = d.history.map((h) => ({ ...h, work: fixWorkHosts(h.work) }))
     d.tracks = d.tracks.map((r) => ({ ...r, cover: assetUrl(r.cover) }))
+    this.saveWorks()
     this.save(true)
   }
 

@@ -41,8 +41,11 @@ type MacCmd = { id: string; cmd: string; value?: number }
 
 /** 上次看到的命令原文；启动时先读一次，免得把历史命令当成新命令执行。 */
 let lastCmd: string | null = null
-/** 上次写进共享域的清单元数据；没变就不重复写。 */
+/** 上次写进共享域的清单元数据；没变就不重复构造与序列化。 */
 let lastQueue = ""
+let lastQueueWorkId = -1
+let lastQueueTracks: any = null
+let lastQueueCover = ""
 
 /** 太长的工作会塞爆共享域，截一截——菜单栏也不是拿来读 300 轨的。 */
 const MAX_TRACKS = 100
@@ -68,20 +71,26 @@ function writeNow() {
   }
   Storage.set(MAC_NOW_KEY, JSON.stringify(now), { shared: true })
 
-  const q: MacQueue = {
-    workId: w?.id ?? 0,
-    work: w?.title ?? "",
-    circle: w?.circle ?? "",
-    cover,
-    tracks: s.tracks.slice(0, MAX_TRACKS).map((t) => ({
-      t: (t.title || "").slice(0, MAX_TITLE),
-      d: Math.round(t.duration || 0),
-    })),
-  }
-  const qs = JSON.stringify(q)
-  if (qs !== lastQueue) {
-    lastQueue = qs
-    Storage.set(MAC_QUEUE_KEY, qs, { shared: true })
+  const workId = w?.id ?? 0
+  if (workId !== lastQueueWorkId || s.tracks !== lastQueueTracks || cover !== lastQueueCover) {
+    lastQueueWorkId = workId
+    lastQueueTracks = s.tracks
+    lastQueueCover = cover
+    const q: MacQueue = {
+      workId,
+      work: w?.title ?? "",
+      circle: w?.circle ?? "",
+      cover,
+      tracks: s.tracks.slice(0, MAX_TRACKS).map((t) => ({
+        t: (t.title || "").slice(0, MAX_TITLE),
+        d: Math.round(t.duration || 0),
+      })),
+    }
+    const qs = JSON.stringify(q)
+    if (qs !== lastQueue) {
+      lastQueue = qs
+      Storage.set(MAC_QUEUE_KEY, qs, { shared: true })
+    }
   }
 }
 

@@ -184,21 +184,22 @@ function OptionLayer({
   )
 }
 
-export function usePlayerState(): PlayerState {
+export function usePlayerState(active = true): PlayerState {
   const [state, setState] = useState<PlayerState>({ ...player.state })
   useEffect(() => {
+    if (!active) return
+    setState({ ...player.state })
     const unsub = player.subscribe(() => setState({ ...player.state }))
     return () => unsub()
-  }, [])
+  }, [active])
   return state
 }
 
-export function MiniPlayer() {
+export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
   const T = usePalette()
-  const ON = useOn()
-  const state = usePlayerState()
+  const state = usePlayerState(active)
   const work = state.work
-  if (work == null) return <VStack />
+  if (!active || work == null) return <VStack />
   const track = state.tracks[state.index]
   const pct = state.duration > 0 ? Math.min(1, state.time / state.duration) : 0
 
@@ -210,6 +211,7 @@ export function MiniPlayer() {
         background={T.rowBgHi}
         border={{ style: T.border, width: 0.6 }}
         clipShape={shape(20)}
+        shadow={{ color: "rgba(0,0,0,0.28)", radius: 16, y: 6 }}
         frame={{ maxWidth: Infinity }}
       >
         <HStack
@@ -227,6 +229,7 @@ export function MiniPlayer() {
             aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
             frame={{ width: 52, height: 39 }}
             clipShape={shape(10)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(10)} />}
             placeholder={<Rectangle fill={T.rowBgHi} frame={{ width: 52, height: 39 }} />}
           />
           <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity }}>
@@ -256,14 +259,19 @@ export function MiniPlayer() {
             contentShape="circle"
             onTapGesture={() => player.prev()}
           />
-          <Image
-            systemName={state.playing ? "pause.fill" : "play.fill"}
-            font="title3"
-            foregroundStyle={T.accent}
-            padding={8}
+          <ZStack
+            frame={{ width: 34, height: 34 }}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(17)} />}
             contentShape="circle"
             onTapGesture={() => player.toggle()}
-          />
+          >
+            <Rectangle fill={T.accentSoft} frame={{ width: 34, height: 34 }} clipShape={shape(17)} />
+            <Image
+              systemName={state.playing ? "pause.fill" : "play.fill"}
+              font="callout"
+              foregroundStyle={T.accent}
+            />
+          </ZStack>
           <Image
             systemName="forward.fill"
             font="footnote"
@@ -363,6 +371,11 @@ export function PlayerPage() {
     return () => {
       player.refreshNowPlaying()
     }
+  }, [])
+
+  // 别处（例如从播放页点进详情页）改了收藏也要同步心形状态
+  useEffect(() => {
+    return library.subscribe(() => setTick((n) => n + 1))
   }, [])
 
   useEffect(() => {
@@ -492,9 +505,11 @@ export function PlayerPage() {
             <Image
               imageUrl={work.cover}
               resizable
+              scaleToFill
               aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
               frame={{ maxWidth: "infinity", height: 250 }}
               clipShape={shape(22)}
+              mask={<Rectangle fill="#FFFFFF" clipShape={shape(22)} />}
               placeholder={
                 <Rectangle fill={ON.glass} frame={{ maxWidth: "infinity", height: 250 }} clipShape={shape(22)} />
               }

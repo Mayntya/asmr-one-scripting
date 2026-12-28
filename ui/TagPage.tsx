@@ -69,8 +69,9 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
   }
 
   useEffect(() => {
+    setOrder("new")
     load(1, "new")
-  }, [])
+  }, [kind, value])
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
@@ -108,10 +109,11 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
                 key={o.key}
                 font="caption"
                 fontWeight={on ? "semibold" : "regular"}
-                foregroundStyle={on ? T.text : T.sub}
-                padding={{ horizontal: 12, vertical: 6 }}
-                background={on ? T.accentText : T.card}
-                clipShape={shape(10)}
+                foregroundStyle={on ? T.onAccent : T.sub}
+                padding={{ horizontal: 13, vertical: 6 }}
+                background={on ? T.accent : T.card}
+                border={on ? undefined : { style: T.border, width: 0.5 }}
+                clipShape="capsule"
                 contentShape="rect"
                 onTapGesture={() => {
                   if (on) return

@@ -25,16 +25,17 @@ export function PageHeader({
       </Text>
       <HStack spacing={10} frame={{ maxWidth: Infinity }} alignment="center">
         {back === true ? (
-          <HStack
+          <ZStack
             frame={{ width: 36, height: 36 }}
+            glassEffect={glass(18)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(18)} />}
+            shadow={LIFT}
             contentShape="circle"
             onTapGesture={() => dismiss()}
-            background={T.veil}
-            clipShape="circle"
-            shadow={LIFT}
           >
-            <Image systemName="chevron.left" font="title3" fontWeight="semibold" foregroundStyle={T.text} />
-          </HStack>
+            <Rectangle fill={T.veil} frame={{ width: 36, height: 36 }} clipShape={shape(18)} />
+            <Image systemName="chevron.left" font="callout" fontWeight="semibold" foregroundStyle={T.text} />
+          </ZStack>
         ) : null}
         <Spacer />
         {right != null ? (
@@ -100,7 +101,13 @@ export function GroupLabel({ text }: { text: string }) {
 export function ListCard({ children }: { children: any }) {
   const T = usePalette()
   return (
-    <VStack spacing={0} background={T.card} clipShape={shape(16)} frame={{ maxWidth: Infinity }}>
+    <VStack
+      spacing={0}
+      background={T.card}
+      border={{ style: T.border, width: 0.5 }}
+      clipShape={shape(16)}
+      frame={{ maxWidth: Infinity }}
+    >
       {children}
     </VStack>
   )
@@ -146,20 +153,25 @@ export function ListRow({
             imageUrl={imageUrl}
             resizable
             scaleToFill
-            frame={{ width: 40, height: 30 }}
-            clipShape={shape(7)}
+            aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+            frame={{ width: 44, height: 33 }}
+            clipShape={shape(8)}
+            mask={<Rectangle fill="#FFFFFF" clipShape={shape(8)} />}
+            placeholder={<Rectangle fill={T.rowBgHi} frame={{ width: 44, height: 33 }} />}
           />
         ) : icon != null ? (
-          <Image
-            systemName={icon}
-            font="footnote"
-            fontWeight="semibold"
-            foregroundStyle={danger === true ? T.accent : T.accentText}
-            frame={{ width: 29, height: 29 }}
-            background={danger === true ? T.accentSoft : T.cardHi}
-            clipShape={shape(7)}
-            multilineTextAlignment="center"
-          />
+          <ZStack
+            frame={{ width: 30, height: 30 }}
+            background={T.accentSoft}
+            clipShape={shape(8)}
+          >
+            <Image
+              systemName={icon}
+              font="footnote"
+              fontWeight="semibold"
+              foregroundStyle={danger === true ? T.accent : T.accentText}
+            />
+          </ZStack>
         ) : null}
         <VStack alignment="leading" spacing={1}>
           <Text font="body" foregroundStyle={danger === true ? T.accent : T.text} lineLimit={1}>

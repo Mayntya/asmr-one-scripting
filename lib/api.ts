@@ -108,32 +108,57 @@ function emitAuth() {
 
 /** 登录挂在 POST /api/auth/me 上（Kikoeru 那套的怪设计），body 是 name + password。 */
 export async function loginAccount(name: string, password: string): Promise<string> {
-  const res = await fetch(apiHost() + "/api/auth/me", {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "" },
-    body: JSON.stringify({ name, password }),
-  })
-  const text = await res.text()
-  let json: any = null
-  try {
-    json = JSON.parse(text)
-  } catch {}
-  if (!res.ok) throw new Error(String(json?.error ?? json?.message ?? "登录失败 " + res.status))
-  const tk = json?.token
-  if (typeof tk !== "string" || tk.length < 10) throw new Error("服务端没给 token")
-  token = tk
-  userName = String(json?.user?.name ?? name)
-  try {
-    Storage.set(TOKEN_KEY, token)
-    Storage.set(NAME_KEY, userName)
-  } catch {}
-  emitAuth()
-  return userName
+  let lastErr: any = null
+  for (let attempt = 0; attempt < API_HOSTS.length; attempt++) {
+    const i = (hostIdx + attempt) % API_HOSTS.length
+    try {
+      const res = await withTimeout(
+        fetch(API_HOSTS[i] + "/api/auth/me", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "" },
+          body: JSON.stringify({ name, password }),
+        }),
+        REQ_TIMEOUT
+      )
+      const text = await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
+      let json: any = null
+      try {
+        json = JSON.parse(text)
+      } catch {}
+      if (!res.ok) {
+        const err: any = new Error(String(json?.error ?? json?.message ?? "登录失败 " + res.status))
+        err.status = res.status
+        if (res.status >= 400 && res.status < 500) err.permanent = true
+        throw err
+      }
+      const tk = json?.token
+      if (typeof tk !== "string" || tk.length < 10) {
+        const err: any = new Error("服务端没给 token")
+        err.permanent = true
+        throw err
+      }
+      if (i !== hostIdx) setApiHostIndex(i)
+      token = tk
+      userName = String(json?.user?.name ?? name)
+      markPlaylistId = null
+      try {
+        Storage.set(TOKEN_KEY, token)
+        Storage.set(NAME_KEY, userName)
+      } catch {}
+      emitAuth()
+      return userName
+    } catch (e: any) {
+      lastErr = e
+      if (e?.permanent === true) break
+    }
+  }
+  throw lastErr ?? new Error("连不上服务器，检查一下网络")
 }
 
 export function logoutAccount() {
   token = null
   userName = null
+  markPlaylistId = null
   try {
     Storage.remove(TOKEN_KEY)
     Storage.remove(NAME_KEY)
@@ -484,12 +509,26 @@ export async function pushCloudFavorite(ids: number[], add: boolean): Promise<bo
   try {
     const pid = await defaultMarkPlaylistId()
     const path = add ? "/api/playlist/add-works-to-playlist" : "/api/playlist/remove-works-from-playlist"
-    const res = await fetch(apiHost() + path, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + token },
-      body: JSON.stringify({ id: pid, works: ids }),
-    })
-    return res.ok
+    const body = JSON.stringify({ id: pid, works: ids })
+    for (let attempt = 0; attempt < API_HOSTS.length; attempt++) {
+      const i = (hostIdx + attempt) % API_HOSTS.length
+      try {
+        const res = await withTimeout(
+          fetch(API_HOSTS[i] + path, {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body,
+          }),
+          REQ_TIMEOUT
+        )
+        if (res.ok) {
+          if (i !== hostIdx) setApiHostIndex(i)
+          return true
+        }
+        if (res.status >= 400 && res.status < 500) return false
+      } catch {}
+    }
+    return false
   } catch {
     return false
   }

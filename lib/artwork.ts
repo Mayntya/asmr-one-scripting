@@ -114,6 +114,11 @@ export function loadMesh(url: string | undefined | null): Promise<Mesh> {
         .map((d) => d.color.hex.slice(0, 7))
       const mesh = build(hexes)
       cache.set(url, mesh)
+      while (cache.size > 100) {
+        const first = cache.keys().next().value
+        if (first == null) break
+        cache.delete(first)
+      }
       return mesh
     } catch {
       return FALLBACK
