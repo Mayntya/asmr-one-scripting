@@ -184,7 +184,7 @@ function Scrubber(props: {
       <GeometryReader>
         {(proxy) => {
           const barW = Math.max(60, proxy.size.width)
-          const clamp = (x: number) => Math.min(1, Math.max(0, x / barW))
+          const clampX = (x: number) => Math.min(1, Math.max(0, x / barW))
           const fillW = Math.max(h, barW * pct)
           return (
             <ZStack
@@ -192,12 +192,12 @@ function Scrubber(props: {
               contentShape="rect"
               gesture={DragGesture({ minDistance: 0 })
                 .onChanged((d) => {
-                  const p = clamp(d.location.x)
+                  const p = clampX(d.location.x)
                   setDragPct(p)
                   props.onChange(p * dur)
                 })
                 .onEnded((d) => {
-                  const p = clamp(d.location.x)
+                  const p = clampX(d.location.x)
                   setDragPct(null)
                   props.onCommit(p * dur)
                 })}
@@ -210,7 +210,7 @@ function Scrubber(props: {
                 frame={{ width: knob, height: knob }}
                 background="#FFFFFF"
                 clipShape="circle"
-                offset={{ x: barW * pct - barW / 2, y: 0 }}
+                offset={{ x: clamp(barW * pct - barW / 2, -(barW - knob) / 2, (barW - knob) / 2), y: 0 }}
               />
             </ZStack>
           )
@@ -229,9 +229,17 @@ function Panel() {
   const [scrub, setScrub] = useState<number | null>(null)
   const [pending, setPending] = useState<number | null>(null)
   const [flip, setFlip] = useState<{ playing: boolean; until: number } | null>(null)
-  const scrubRef = useRef<number | null>(null)
+  const scrubTimerRef = useRef<any>(null)
+  const scrollTimerRef = useRef<any>(null)
   const proxyRef = useRef<ScrollViewProxy | null>(null)
   const scrolledRef = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      if (scrubTimerRef.current != null) clearTimeout(scrubTimerRef.current)
+      if (scrollTimerRef.current != null) clearTimeout(scrollTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -274,7 +282,9 @@ function Panel() {
     if (proxy == null) return
     scrolledRef.current = true
     const idx = now.index
-    setTimeout(() => {
+    if (scrollTimerRef.current != null) clearTimeout(scrollTimerRef.current)
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = null
       try {
         proxy.scrollTo(idx, "center")
       } catch {}
@@ -362,13 +372,19 @@ function Panel() {
           accent={S.accent}
           track={S.track}
           onChange={(v) => {
-            scrubRef.current = v
+            if (scrubTimerRef.current != null) {
+              clearTimeout(scrubTimerRef.current)
+              scrubTimerRef.current = null
+            }
             setScrub(v)
           }}
           onCommit={(v) => {
             send("seek", v)
-            scrubRef.current = null
-            setTimeout(() => setScrub(null), 1600)
+            if (scrubTimerRef.current != null) clearTimeout(scrubTimerRef.current)
+            scrubTimerRef.current = setTimeout(() => {
+              scrubTimerRef.current = null
+              setScrub(null)
+            }, 1600)
           }}
         />
         <HStack spacing={6} frame={{ maxWidth: Infinity }}>
@@ -385,7 +401,16 @@ function Panel() {
 
       {/* 播放控制 */}
       <HStack spacing={26} alignment="center" frame={{ maxWidth: Infinity, alignment: "center" }} padding={{ top: 8, bottom: 12 }}>
-        <Button buttonStyle="plain" accessibilityLabel="上一首" action={() => send("prev")}>
+        <Button
+          buttonStyle="plain"
+          accessibilityLabel="上一首"
+          action={() => {
+            send("prev")
+            if (now.count > 0 && pos <= 5) {
+              setPending((curIndex - 1 + now.count) % now.count)
+            }
+          }}
+        >
           <Image systemName="backward.fill" font="title3" foregroundStyle={S.text} frame={{ width: 40, height: 40 }} />
         </Button>
         <Button buttonStyle="plain" accessibilityLabel={playing ? "暂停" : "播放"} action={toggle}>
@@ -398,7 +423,16 @@ function Panel() {
             />
           </ZStack>
         </Button>
-        <Button buttonStyle="plain" accessibilityLabel="下一首" action={() => send("next")}>
+        <Button
+          buttonStyle="plain"
+          accessibilityLabel="下一首"
+          action={() => {
+            send("next")
+            if (now.count > 0) {
+              setPending((curIndex + 1) % now.count)
+            }
+          }}
+        >
           <Image systemName="forward.fill" font="title3" foregroundStyle={S.text} frame={{ width: 40, height: 40 }} />
         </Button>
       </HStack>
@@ -412,7 +446,7 @@ function Panel() {
         </Text>
         <Spacer />
         <Text font="caption" foregroundStyle={S.faint}>
-          {tracks.length === 0 ? "读取中…" : `${tracks.length} 首`}
+          {tracks.length === 0 ? "读取中…" : now.count > tracks.length ? `${tracks.length} / ${now.count} 首` : `${tracks.length} 首`}
         </Text>
       </HStack>
 
@@ -497,6 +531,7 @@ function Status() {
 
   useEffect(() => {
     let alive = true
+    let timer: any = null
     const tick = () => {
       if (!alive) return
       const n = readNow()
@@ -507,12 +542,12 @@ function Status() {
         sigRef.current = sig
         setNow(ok ? n : null)
       }
-      setTimeout(tick, 1000)
+      timer = setTimeout(tick, 1000)
     }
-    const id = setTimeout(tick, 1000)
+    timer = setTimeout(tick, 1000)
     return () => {
       alive = false
-      clearTimeout(id)
+      if (timer != null) clearTimeout(timer)
     }
   }, [])
 
@@ -533,8 +568,10 @@ function Status() {
           symbol={now.playing ? "pause.fill" : "play.fill"}
           label={now.playing ? "暂停" : "播放"}
           action={() => {
-            // 先把图标翻过来，别等主程序下一个心跳
-            setNow({ ...now, playing: !now.playing })
+            // 先把图标翻过来并同步 sigRef，别等主程序下一个心跳
+            const nextPlaying = !now.playing
+            sigRef.current = `${now.title}|${nextPlaying ? 1 : 0}|${now.count > 1 ? 1 : 0}|${now.index}`
+            setNow({ ...now, playing: nextPlaying })
             send("toggle")
           }}
         />

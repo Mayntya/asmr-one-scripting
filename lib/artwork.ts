@@ -3,6 +3,16 @@
 export type Mesh = [string, string, string, string]
 
 const FALLBACK: Mesh = ["#5B2A86", "#C2255E", "#3A4E8C", "#FB7299"]
+const HEX6 = /^#[0-9a-fA-F]{6}$/
+
+function parseHex(hex: string): [number, number, number] {
+  const safe = HEX6.test(hex) ? hex : FALLBACK[0]
+  return [
+    parseInt(safe.slice(1, 3), 16) / 255,
+    parseInt(safe.slice(3, 5), 16) / 255,
+    parseInt(safe.slice(5, 7), 16) / 255,
+  ]
+}
 
 const cache = new Map<string, Mesh>()
 const inflight = new Map<string, Promise<Mesh>>()
@@ -46,9 +56,7 @@ function hslToHex(h: number, s: number, l: number): string {
 
 /** 提饱和、压亮度，让任何封面都能出浓郁的 blob。 */
 function tuned(hex: string): string {
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
+  const [r, g, b] = parseHex(hex)
   const [h, s, l] = rgbToHsl(r, g, b)
   return hslToHex(h, Math.min(0.86, s * 1.2 + 0.12), Math.max(0.36, Math.min(0.62, l)))
 }
@@ -61,11 +69,9 @@ function near(a: HSL, b: HSL): boolean {
 function build(hexes: string[]): Mesh {
   const kept: { hex: string; hsl: HSL }[] = []
   for (const hex of hexes) {
-    const hsl = rgbToHsl(
-      parseInt(hex.slice(1, 3), 16) / 255,
-      parseInt(hex.slice(3, 5), 16) / 255,
-      parseInt(hex.slice(5, 7), 16) / 255
-    )
+    if (!HEX6.test(hex)) continue
+    const [r, g, b] = parseHex(hex)
+    const hsl = rgbToHsl(r, g, b)
     if (kept.some((k) => near(k.hsl, hsl))) continue
     kept.push({ hex, hsl })
   }
@@ -76,13 +82,10 @@ function build(hexes: string[]): Mesh {
   while (kept.length < 4) {
     const src = seed[kept.length % seed.length].hsl
     const hex = hslToHex(src[0] + 42 * step, Math.min(0.9, src[1] + 0.05 * step), Math.max(0.28, Math.min(0.64, src[2] + 0.14 * step)))
+    const [r, g, b] = parseHex(hex)
     kept.push({
       hex,
-      hsl: rgbToHsl(
-        parseInt(hex.slice(1, 3), 16) / 255,
-        parseInt(hex.slice(3, 5), 16) / 255,
-        parseInt(hex.slice(5, 7), 16) / 255
-      ),
+      hsl: rgbToHsl(r, g, b),
     })
     step++
   }
@@ -132,10 +135,7 @@ export function loadMesh(url: string | undefined | null): Promise<Mesh> {
 
 /** 给 base 层用的深色底：取第一色的极暗版本。 */
 export function deepBase(hex: string): `#${string}` {
-  const [h, s, l] = rgbToHsl(
-    parseInt(hex.slice(1, 3), 16) / 255,
-    parseInt(hex.slice(3, 5), 16) / 255,
-    parseInt(hex.slice(5, 7), 16) / 255
-  )
+  const [r, g, b] = parseHex(hex)
+  const [h, s, l] = rgbToHsl(r, g, b)
   return hslToHex(h, Math.min(1, s * 0.9), Math.min(0.2, l * 0.5)) as `#${string}`
 }

@@ -1,10 +1,10 @@
-import { HStack, Image, ProgressView, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useState } from "scripting"
+import { HStack, Image, ProgressView, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useRef, useState } from "scripting"
 import type { SortKey, Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
 import { circleTone, cvTone, tagTone, toneColors } from "../lib/palette"
 import { library } from "../lib/store"
-import { glass, glassCircle, rjCode, shape, usePalette } from "../lib/theme"
-import { EmptyState, PageHeader } from "./parts"
+import { shape, usePalette } from "../lib/theme"
+import { EmptyState, PageHeader, ringStroke } from "./parts"
 import { WorkCard } from "./WorkCard"
 
 const PAGE_SIZE = 20
@@ -45,38 +45,52 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 请求序号：慢的旧请求不许盖掉新结果。每份页面各算各的，互相不干扰
-  const [seq] = useState({ n: 0 })
+  const seqRef = useRef(0)
+  const mountedRef = useRef(true)
 
   const tone = kind === "tag" ? tagTone(value) : kind === "cv" ? cvTone(value) : circleTone(value)
   const query = kind === "tag" ? `$tag:${value}$` : kind === "cv" ? `$va:${value}$` : `$circle:${value}$`
 
-  const load = async (p: number, o: SortKey) => {
-    const mine = ++seq.n
+  const load = async (p: number, o: SortKey, fresh = false) => {
+    const mine = ++seqRef.current
     setLoading(true)
     setError(null)
     try {
-      const res = await searchWorks(query, p, o, PAGE_SIZE)
-      if (mine !== seq.n) return
-      setWorks((prev) => (p === 1 ? res.works : [...prev, ...res.works]))
+      const res = await searchWorks(query, p, o, PAGE_SIZE, fresh ? { fresh: true } : undefined)
+      if (!mountedRef.current || mine !== seqRef.current) return
+      setWorks((prev) => {
+        if (p === 1) return res.works
+        const seen = new Set(prev.map((w) => w.id))
+        return [...prev, ...res.works.filter((w) => !seen.has(w.id))]
+      })
       setTotal(res.total)
       setPage(p)
     } catch (e: any) {
-      if (mine !== seq.n) return
+      if (!mountedRef.current || mine !== seqRef.current) return
       setError(String(e?.message ?? e))
     } finally {
-      if (mine === seq.n) setLoading(false)
+      if (mountedRef.current && mine === seqRef.current) setLoading(false)
     }
   }
 
   useEffect(() => {
+    mountedRef.current = true
     setOrder("new")
     load(1, "new")
+    return () => {
+      mountedRef.current = false
+    }
   }, [kind, value])
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
       <Rectangle fill={T.bg} ignoresSafeArea />
-      <ScrollView navigationBarVisibility="hidden">
+      <ScrollView
+        navigationBarVisibility="hidden"
+        refreshable={async () => {
+          await load(1, order, true)
+        }}
+      >
       <VStack spacing={10} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
         <PageHeader
           title={value}
@@ -112,7 +126,7 @@ export function TagPage({ kind, value }: { kind: TagKind; value: string }) {
                 foregroundStyle={on ? T.onAccent : T.sub}
                 padding={{ horizontal: 13, vertical: 6 }}
                 background={on ? T.accent : T.card}
-                border={on ? undefined : { style: T.border, width: 0.5 }}
+                overlay={on ? undefined : ringStroke("capsule", T.border, 0.75)}
                 clipShape="capsule"
                 contentShape="rect"
                 onTapGesture={() => {

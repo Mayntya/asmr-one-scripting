@@ -1,4 +1,4 @@
-import { fetch } from "scripting"
+import { AbortController, fetch } from "scripting"
 
 /** asmr.one 主站 + 三条镜像网关，接口完全同构，音频同一个 CDN。 */
 export const API_HOSTS = [
@@ -18,6 +18,38 @@ try {
 
 export function apiHost(): string {
   return API_HOSTS[hostIdx]
+}
+
+export function apiHostIndex(): number {
+  return hostIdx
+}
+
+export function apiHostLabel(i = hostIdx): string {
+  return (API_HOSTS[i] ?? API_HOSTS[hostIdx]).replace(/^https?:\/\/(?:api\.)?/i, "")
+}
+
+const HOST_COOLDOWN_MS = 2 * 60 * 1000
+const hostCooldownUntil: number[] = API_HOSTS.map(() => 0)
+let failoverPromise: Promise<number> | null = null
+
+function markHostFailed(i: number) {
+  if (i >= 0 && i < hostCooldownUntil.length) {
+    hostCooldownUntil[i] = Date.now() + HOST_COOLDOWN_MS
+  }
+}
+
+function markHostHealthy(i: number) {
+  if (i >= 0 && i < hostCooldownUntil.length) {
+    hostCooldownUntil[i] = 0
+  }
+}
+
+export interface HostProbeResult {
+  index: number
+  host: string
+  label: string
+  ok: boolean
+  ms: number
 }
 
 let hostListeners: (() => void)[] = []
@@ -159,6 +191,7 @@ export function logoutAccount() {
   token = null
   userName = null
   markPlaylistId = null
+  clearApiCache()
   try {
     Storage.remove(TOKEN_KEY)
     Storage.remove(NAME_KEY)
@@ -191,10 +224,12 @@ export async function refreshAccount(): Promise<string | null> {
   }
 }
 
-/** fetch 没有超时参数，卡住的 TCP 会一直挂着，得自己兜。 */
-const REQ_TIMEOUT = 12000
+/** 单次请求超时（ms）：配合 AbortController 真正中止慢连接，及时切换镜像。 */
+const REQ_TIMEOUT = 8500
+const PROBE_TIMEOUT = 5000
+const PROBE_PATH = "/api/works?order=create_date&sort=desc&page=1&pageSize=1"
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let done = false
     const timer = setTimeout(() => {
@@ -216,30 +251,197 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-/** 拿不到就自动换下一路，成功的那一路会被记住。 */
-async function apiFetch(path: string): Promise<any> {
-  let lastErr: any = null
-  for (let attempt = 0; attempt < API_HOSTS.length; attempt++) {
-    const i = (hostIdx + attempt) % API_HOSTS.length
-    const headers: Record<string, string> = { Accept: "application/json" }
-    if (token != null) headers.Authorization = "Bearer " + token
+async function fetchWithTimeout(
+  url: string,
+  init: Record<string, any> = {},
+  ms = REQ_TIMEOUT
+): Promise<Awaited<ReturnType<typeof fetch>>> {
+  const ctrl = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
     try {
-      const res = await withTimeout(fetch(API_HOSTS[i] + path, { headers }), REQ_TIMEOUT)
-      if (!res.ok) {
-        const err: any = new Error("HTTP " + res.status)
-        err.status = res.status
-        // 4xx 是确定性的，换一路也是同一个答案，白白多等三倍
-        if (res.status >= 400 && res.status < 500) err.permanent = true
-        throw err
-      }
-      const json = await withTimeout(res.json() as Promise<any>, REQ_TIMEOUT)
+      ctrl.abort()
+    } catch {}
+  }, ms)
+  try {
+    return await fetch(url, {
+      ...init,
+      timeout: Math.max(1, Math.ceil(ms / 1000)),
+      signal: ctrl.signal,
+    })
+  } catch (e: any) {
+    if (timedOut) throw new Error("请求超时")
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function probeHost(index: number, signal?: any): Promise<HostProbeResult> {
+  const host = API_HOSTS[index]
+  const label = apiHostLabel(index)
+  const t0 = Date.now()
+  const ctrl = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    try {
+      ctrl.abort()
+    } catch {}
+  }, PROBE_TIMEOUT)
+  const onParentAbort = () => {
+    try {
+      ctrl.abort()
+    } catch {}
+  }
+  if (signal != null && typeof signal.addEventListener === "function") {
+    try {
+      if (signal.aborted) ctrl.abort()
+      else signal.addEventListener("abort", onParentAbort, { once: true })
+    } catch {}
+  }
+  try {
+    const res = await fetch(host + PROBE_PATH, {
+      headers: { Accept: "application/json" },
+      timeout: Math.ceil(PROBE_TIMEOUT / 1000),
+      signal: ctrl.signal,
+    })
+    const ms = Math.max(1, Date.now() - t0)
+    if (res.ok) {
+      markHostHealthy(index)
+      return { index, host, label, ok: true, ms }
+    }
+    return { index, host, label, ok: false, ms }
+  } catch {
+    return { index, host, label, ok: false, ms: timedOut ? PROBE_TIMEOUT : Math.max(1, Date.now() - t0) }
+  } finally {
+    clearTimeout(timer)
+    if (signal != null && typeof signal.removeEventListener === "function") {
+      try {
+        signal.removeEventListener("abort", onParentAbort)
+      } catch {}
+    }
+  }
+}
+
+/** 并发测速全部镜像网关。 */
+export async function probeAllHosts(): Promise<HostProbeResult[]> {
+  return await Promise.all(API_HOSTS.map((_, i) => probeHost(i)))
+}
+
+/** 并发测速并自动切换到最快的可用镜像。 */
+export async function pickFastestHost(): Promise<HostProbeResult | null> {
+  const results = await probeAllHosts()
+  const ok = results.filter((r) => r.ok).sort((a, b) => a.ms - b.ms)
+  if (ok.length === 0) return null
+  setApiHostIndex(ok[0].index)
+  return ok[0]
+}
+
+/** 单飞并发竞速故障转移：多个并发请求失败时共享同一次探测，首个成功的镜像胜出并立即取消其余探测。 */
+function failoverFrom(failedIdx: number): Promise<number> {
+  if (failoverPromise != null) return failoverPromise
+  const now = Date.now()
+  let candidates = API_HOSTS.map((_, i) => i).filter((i) => i !== failedIdx && hostCooldownUntil[i] <= now)
+  if (candidates.length === 0) {
+    candidates = API_HOSTS.map((_, i) => i).filter((i) => i !== failedIdx)
+  }
+  if (candidates.length === 0) return Promise.resolve(-1)
+
+  const groupCtrl = new AbortController()
+  const p = new Promise<number>((resolve) => {
+    let settled = false
+    let left = candidates.length
+    for (const i of candidates) {
+      probeHost(i, groupCtrl.signal)
+        .then((res) => {
+          if (settled) return
+          if (res.ok) {
+            settled = true
+            try {
+              groupCtrl.abort()
+            } catch {}
+            setApiHostIndex(i)
+            resolve(i)
+            return
+          }
+          left -= 1
+          if (left <= 0) resolve(-1)
+        })
+        .catch(() => {
+          if (settled) return
+          left -= 1
+          if (left <= 0) resolve(-1)
+        })
+    }
+  })
+
+  failoverPromise = p
+  p.finally(() => {
+    if (failoverPromise === p) failoverPromise = null
+  })
+  return p
+}
+
+/** 先走当前网关；非 4xx 失败则标记冷却并发起单飞竞速切线，必要时再兜底遍历剩余网关。 */
+async function apiFetch(path: string): Promise<any> {
+  const headers: Record<string, string> = { Accept: "application/json" }
+  if (token != null) headers.Authorization = "Bearer " + token
+
+  const tryHost = async (i: number) => {
+    const res = await fetchWithTimeout(API_HOSTS[i] + path, { headers }, REQ_TIMEOUT)
+    if (!res.ok) {
+      const err: any = new Error("HTTP " + res.status)
+      err.status = res.status
+      // 4xx 是确定性的，换一路也是同一个答案，白白多等
+      if (res.status >= 400 && res.status < 500) err.permanent = true
+      throw err
+    }
+    const json = await withTimeout(res.json() as Promise<any>, REQ_TIMEOUT)
+    markHostHealthy(i)
+    return json
+  }
+
+  const first = hostIdx
+  const tried = new Set<number>([first])
+  let lastErr: any = null
+
+  try {
+    return await tryHost(first)
+  } catch (e: any) {
+    if (e?.permanent === true) throw e
+    lastErr = e
+    markHostFailed(first)
+  }
+
+  const raced = await failoverFrom(first)
+  if (raced >= 0 && !tried.has(raced)) {
+    tried.add(raced)
+    try {
+      return await tryHost(raced)
+    } catch (e: any) {
+      if (e?.permanent === true) throw e
+      lastErr = e
+      markHostFailed(raced)
+    }
+  }
+
+  for (let offset = 1; offset < API_HOSTS.length; offset++) {
+    const i = (first + offset) % API_HOSTS.length
+    if (tried.has(i)) continue
+    tried.add(i)
+    try {
+      const json = await tryHost(i)
       if (i !== hostIdx) setApiHostIndex(i)
       return json
     } catch (e: any) {
       lastErr = e
       if (e?.permanent === true) break
+      markHostFailed(i)
     }
   }
+
   throw lastErr ?? new Error("连不上服务器，检查一下网络")
 }
 
@@ -324,56 +526,134 @@ function emitWorks(list: Work[]) {
   } catch {}
 }
 
+const SEARCH_TTL_MS = 3 * 60 * 1000
+const SEARCH_CACHE_MAX = 64
+const TRACKS_TTL_MS = 10 * 60 * 1000
+const TRACKS_CACHE_MAX = 80
+
+const searchCache = new Map<string, { at: number; value: SearchResult }>()
+const searchInflight = new Map<string, Promise<SearchResult>>()
+const tracksCache = new Map<number, { at: number; value: TrackNode[] }>()
+const tracksInflight = new Map<number, Promise<TrackNode[]>>()
+
+function rewriteTrackHosts(nodes: TrackNode[]): TrackNode[] {
+  return nodes.map((n) => ({
+    ...n,
+    url: n.url != null ? assetUrl(n.url) : undefined,
+    lowUrl: n.lowUrl != null ? assetUrl(n.lowUrl) : undefined,
+    children: n.children.length > 0 ? rewriteTrackHosts(n.children) : [],
+  }))
+}
+
+export function clearApiCache() {
+  searchCache.clear()
+  tracksCache.clear()
+}
+
 export async function searchWorks(
   keyword: string,
   page: number,
   order: SortKey = "new",
-  pageSize = 20
+  pageSize = 20,
+  opts?: { fresh?: boolean }
 ): Promise<SearchResult> {
   const kw = keyword.trim()
+  const key = `${kw}|${page}|${order}|${pageSize}`
+  const now = Date.now()
+  if (!opts?.fresh) {
+    const hit = searchCache.get(key)
+    if (hit != null && now - hit.at <= SEARCH_TTL_MS) {
+      searchCache.delete(key)
+      searchCache.set(key, hit)
+      return { ...hit.value, works: hit.value.works.map(fixWorkHosts) }
+    }
+    const ongoing = searchInflight.get(key)
+    if (ongoing != null) return ongoing
+  }
   const tail = `order=${ORDER_WIRE[order] ?? order}&sort=desc&page=${page}&pageSize=${pageSize}`
   const path =
     kw.length === 0
       ? `/api/works?${tail}`
       : `/api/search/${encodeURIComponent(kw)}?${tail}&includeTranslationWorks=true`
-  const json: any = await apiFetch(path)
-  const works: Work[] = (json.works ?? []).map(mapWork)
-  emitWorks(works)
-  return {
-    works,
-    total: Number(json.pagination?.totalCount ?? 0),
-    page,
+  const job = (async () => {
+    const json: any = await apiFetch(path)
+    const works: Work[] = (json.works ?? []).map(mapWork)
+    emitWorks(works)
+    const value: SearchResult = {
+      works,
+      total: Number(json.pagination?.totalCount ?? 0),
+      page,
+    }
+    searchCache.set(key, { at: Date.now(), value })
+    while (searchCache.size > SEARCH_CACHE_MAX) {
+      const oldest = searchCache.keys().next().value
+      if (oldest == null) break
+      searchCache.delete(oldest)
+    }
+    return value
+  })()
+  if (!opts?.fresh) searchInflight.set(key, job)
+  try {
+    return await job
+  } finally {
+    if (searchInflight.get(key) === job) searchInflight.delete(key)
   }
 }
 
-export async function getTracks(workId: number): Promise<TrackNode[]> {
-  const json: any = await apiFetch(`/api/tracks/${workId}`)
-
-  let seq = 0
-  const map = (n: any): TrackNode => {
-    seq += 1
-    const type =
-      n.type === "folder" ? "folder" : n.type === "audio" ? "audio" : n.type === "image" ? "image" : "other"
-    return {
-      key: String(n.hash ?? `n${seq}`),
-      title: String(n.title ?? ""),
-      type,
-      duration: Number(n.duration ?? 0),
-      url: n.mediaStreamUrl ? String(n.mediaStreamUrl) : undefined,
-      lowUrl: n.streamLowQualityUrl ? String(n.streamLowQualityUrl) : undefined,
-      size: Number(n.size ?? 0),
-      children: (n.children ?? []).map(map),
+export async function getTracks(workId: number, opts?: { fresh?: boolean }): Promise<TrackNode[]> {
+  const now = Date.now()
+  if (!opts?.fresh) {
+    const hit = tracksCache.get(workId)
+    if (hit != null && now - hit.at <= TRACKS_TTL_MS) {
+      tracksCache.delete(workId)
+      tracksCache.set(workId, hit)
+      return rewriteTrackHosts(hit.value)
     }
+    const ongoing = tracksInflight.get(workId)
+    if (ongoing != null) return ongoing
   }
+  const job = (async () => {
+    const json: any = await apiFetch(`/api/tracks/${workId}`)
 
-  return (json ?? []).map(map)
+    let seq = 0
+    const map = (n: any): TrackNode => {
+      seq += 1
+      const type =
+        n.type === "folder" ? "folder" : n.type === "audio" ? "audio" : n.type === "image" ? "image" : "other"
+      return {
+        key: String(n.hash ?? `n${seq}`),
+        title: String(n.title ?? ""),
+        type,
+        duration: Number(n.duration ?? 0),
+        url: n.mediaStreamUrl ? String(n.mediaStreamUrl) : n.mediaDownloadUrl ? String(n.mediaDownloadUrl) : undefined,
+        lowUrl: n.streamLowQualityUrl ? String(n.streamLowQualityUrl) : undefined,
+        size: Number(n.size ?? 0),
+        children: (n.children ?? []).map(map),
+      }
+    }
+
+    const value = (json ?? []).map(map)
+    tracksCache.set(workId, { at: Date.now(), value })
+    while (tracksCache.size > TRACKS_CACHE_MAX) {
+      const oldest = tracksCache.keys().next().value
+      if (oldest == null) break
+      tracksCache.delete(oldest)
+    }
+    return value
+  })()
+  if (!opts?.fresh) tracksInflight.set(workId, job)
+  try {
+    return await job
+  } finally {
+    if (tracksInflight.get(workId) === job) tracksInflight.delete(workId)
+  }
 }
 
 export function flattenAudio(nodes: TrackNode[]): TrackNode[] {
   const out: TrackNode[] = []
   for (const n of nodes) {
     if (n.type === "folder") out.push(...flattenAudio(n.children))
-    else if (n.type === "audio" && n.url) out.push(n)
+    else if (n.type === "audio" && (n.url != null || n.lowUrl != null)) out.push(n)
   }
   return out
 }
@@ -456,13 +736,66 @@ export function pickSubtitle(nodes: TrackNode[], track: TrackNode): TrackNode | 
   return best != null && bestScore > 0 ? best.node : subs[0].node
 }
 
-/** 拉文本资源（字幕用）。 */
+/** 拉文本资源（字幕/台本用）。若命中镜像网关，失败时自动单飞竞速切线重试。 */
 export async function fetchText(url: string): Promise<string> {
   const headers: Record<string, string> = {}
   if (token != null) headers["Authorization"] = "Bearer " + token
-  const res = await withTimeout(fetch(url, { headers }), REQ_TIMEOUT)
-  if (!res.ok) throw new Error("HTTP " + res.status)
-  return await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
+  const fixed = assetUrl(url)
+  const m = ASSET_HOST_RE.exec(fixed)
+  if (m == null) {
+    const res = await fetchWithTimeout(fixed, { headers }, REQ_TIMEOUT)
+    if (!res.ok) throw new Error("HTTP " + res.status)
+    return await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
+  }
+  const path = fixed.slice(m[0].length)
+  const tryHost = async (i: number) => {
+    const res = await fetchWithTimeout(API_HOSTS[i] + path, { headers }, REQ_TIMEOUT)
+    if (!res.ok) {
+      const err: any = new Error("HTTP " + res.status)
+      err.status = res.status
+      if (res.status >= 400 && res.status < 500) err.permanent = true
+      throw err
+    }
+    const text = await withTimeout(res.text() as Promise<string>, REQ_TIMEOUT)
+    markHostHealthy(i)
+    return text
+  }
+  const first = hostIdx
+  const tried = new Set<number>([first])
+  let lastErr: any = null
+  try {
+    return await tryHost(first)
+  } catch (e: any) {
+    if (e?.permanent === true) throw e
+    lastErr = e
+    markHostFailed(first)
+  }
+  const raced = await failoverFrom(first)
+  if (raced >= 0 && !tried.has(raced)) {
+    tried.add(raced)
+    try {
+      return await tryHost(raced)
+    } catch (e: any) {
+      if (e?.permanent === true) throw e
+      lastErr = e
+      markHostFailed(raced)
+    }
+  }
+  for (let offset = 1; offset < API_HOSTS.length; offset++) {
+    const i = (first + offset) % API_HOSTS.length
+    if (tried.has(i)) continue
+    tried.add(i)
+    try {
+      const text = await tryHost(i)
+      if (i !== hostIdx) setApiHostIndex(i)
+      return text
+    } catch (e: any) {
+      lastErr = e
+      if (e?.permanent === true) break
+      markHostFailed(i)
+    }
+  }
+  throw lastErr ?? new Error("连不上服务器，检查一下网络")
 }
 
 export function formatDuration(sec: number): string {

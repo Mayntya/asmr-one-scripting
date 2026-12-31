@@ -1,6 +1,6 @@
 import {
   HStack,
-  Navigation,
+  Image,
   NavigationStack,
   Rectangle,
   ScrollView,
@@ -24,13 +24,63 @@ import {
   usePalette,
 } from "../lib/theme"
 import type { AccentPreset, ThemeMode } from "../lib/theme"
-import { GroupLabel, ListCard, ListRow, PageHeader } from "./parts"
+import { GroupLabel, ListCard, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
-const MODES: { key: ThemeMode; name: string; icon: string; detail: string }[] = [
-  { key: "system", name: "跟随系统", icon: "circle.lefthalf.filled", detail: "系统切深色就跟着切" },
-  { key: "light", name: "浅色", icon: "sun.max", detail: "一直用浅色" },
-  { key: "dark", name: "深色", icon: "moon", detail: "一直用深色" },
+const MODES: { key: ThemeMode; name: string }[] = [
+  { key: "system", name: "跟随系统" },
+  { key: "light", name: "浅色" },
+  { key: "dark", name: "深色" },
 ]
+
+function ModeMiniPreview({ mode, accent }: { mode: ThemeMode; accent: any }) {
+  if (mode === "light") {
+    return (
+      <VStack
+        alignment="leading"
+        spacing={6}
+        padding={8}
+        frame={{ maxWidth: Infinity, height: 62 }}
+        background="#F3F0F4"
+        clipShape={shape(10)}
+      >
+        <Rectangle fill="#FFFFFF" frame={{ maxWidth: Infinity, height: 18 }} clipShape={shape(5)} />
+        <HStack spacing={4}>
+          <Rectangle fill={accent} frame={{ width: 26, height: 10 }} clipShape="capsule" />
+          <Rectangle fill="#E2DCE4" frame={{ maxWidth: Infinity, height: 10 }} clipShape="capsule" />
+        </HStack>
+      </VStack>
+    )
+  }
+  if (mode === "dark") {
+    return (
+      <VStack
+        alignment="leading"
+        spacing={6}
+        padding={8}
+        frame={{ maxWidth: Infinity, height: 62 }}
+        background="#141016"
+        clipShape={shape(10)}
+      >
+        <Rectangle fill="#232028" frame={{ maxWidth: Infinity, height: 18 }} clipShape={shape(5)} />
+        <HStack spacing={4}>
+          <Rectangle fill={accent} frame={{ width: 26, height: 10 }} clipShape="capsule" />
+          <Rectangle fill="#2E2A35" frame={{ maxWidth: Infinity, height: 10 }} clipShape="capsule" />
+        </HStack>
+      </VStack>
+    )
+  }
+  return (
+    <ZStack frame={{ maxWidth: Infinity, height: 62 }} clipShape={shape(10)}>
+      <HStack spacing={0} frame={{ maxWidth: Infinity, height: 62 }}>
+        <Rectangle fill="#F3F0F4" frame={{ maxWidth: Infinity, height: 62 }} />
+        <Rectangle fill="#141016" frame={{ maxWidth: Infinity, height: 62 }} />
+      </HStack>
+      <ZStack frame={{ width: 28, height: 28 }} background="rgba(0,0,0,0.28)" clipShape="circle">
+        <Image systemName="circle.lefthalf.filled" font="subheadline" foregroundStyle="#FFFFFF" />
+      </ZStack>
+    </ZStack>
+  )
+}
 
 export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
   const T = usePalette()
@@ -53,13 +103,18 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
 
   const dot = (a: AccentPreset) => {
     const on = active === a.key
+    const color = swatchColor(a)
     return (
-      <VStack key={a.key} spacing={6} contentShape="rect" onTapGesture={() => pick(a.key)}>
-        <ZStack frame={{ width: 46, height: 46 }}>
-          {on ? <Rectangle fill={T.rowBgHi} frame={{ width: 46, height: 46 }} clipShape="circle" /> : null}
-          <Rectangle fill={swatchColor(a)} frame={{ width: 30, height: 30 }} clipShape="circle" />
+      <VStack key={a.key} spacing={5} contentShape="rect" onTapGesture={() => pick(a.key)}>
+        <ZStack
+          frame={{ width: 44, height: 44 }}
+          overlay={on ? ringStroke("circle", color, 2) : undefined}
+          clipShape="circle"
+        >
+          <Rectangle fill={color} frame={{ width: 34, height: 34 }} clipShape="circle" />
+          {on ? <Image systemName="checkmark" font="caption" fontWeight="bold" foregroundStyle="#FFFFFF" /> : null}
         </ZStack>
-        <Text font="caption2" foregroundStyle={on ? T.accentText : T.faint} lineLimit={1}>
+        <Text font="caption2" fontWeight={on ? "semibold" : "regular"} foregroundStyle={on ? T.accentText : T.faint} lineLimit={1}>
           {a.name}
         </Text>
       </VStack>
@@ -68,6 +123,7 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
 
   const customOn = isCustom
   const customColor = palette(T.scheme, { key: "live", name: "自定义", hue, sat: 0.74 }).accent
+  const activeMode = themeMode()
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
@@ -75,30 +131,53 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
         navigationBarVisibility="hidden"
         background={<Rectangle fill={T.bg} ignoresSafeArea />}
       >
-        <VStack spacing={10} padding={{ horizontal: 16, top: padTop, bottom: 60 }} frame={{ maxWidth: Infinity }}>
+        <SettingsColumn padTop={padTop} padBottom={60}>
           <PageHeader title="外观" back />
 
           <GroupLabel text="外观模式" />
-          <ListCard>
-            {MODES.map((m, i) => (
-              <ListRow
-                key={m.key}
-                icon={m.icon}
-                title={m.name}
-                detail={m.detail}
-                checked={themeMode() === m.key}
-                last={i === MODES.length - 1}
-                onTap={() => {
-                  setThemeMode(m.key)
-                  refresh()
-                }}
-              />
-            ))}
-          </ListCard>
+          <HStack spacing={10} frame={{ maxWidth: Infinity }}>
+            {MODES.map((m) => {
+              const sel = activeMode === m.key
+              return (
+                <VStack
+                  key={m.key}
+                  spacing={8}
+                  padding={10}
+                  frame={{ maxWidth: Infinity }}
+                  background={T.card}
+                  overlay={ringStroke(18, sel ? T.accent : T.border, sel ? 2 : 0.75)}
+                  clipShape={shape(18)}
+                  contentShape="rect"
+                  onTapGesture={() => {
+                    setThemeMode(m.key)
+                    refresh()
+                  }}
+                >
+                  <ModeMiniPreview mode={m.key} accent={T.accent} />
+                  <HStack spacing={4} frame={{ maxWidth: Infinity }} alignment="center">
+                    <Text
+                      font="caption"
+                      fontWeight={sel ? "semibold" : "medium"}
+                      foregroundStyle={sel ? T.text : T.sub}
+                      lineLimit={1}
+                    >
+                      {m.name}
+                    </Text>
+                    <Spacer />
+                    <Image
+                      systemName={sel ? "checkmark.circle.fill" : "circle"}
+                      font="caption"
+                      foregroundStyle={sel ? T.accent : T.faint}
+                    />
+                  </HStack>
+                </VStack>
+              )
+            })}
+          </HStack>
 
           <GroupLabel text="主题色调" />
           <ListCard>
-            <VStack spacing={8} padding={{ horizontal: 12, top: 12, bottom: 14 }} frame={{ maxWidth: Infinity }}>
+            <VStack spacing={10} padding={{ horizontal: 14, top: 14, bottom: 14 }} frame={{ maxWidth: Infinity }}>
               {[ACCENTS.slice(0, 6), ACCENTS.slice(6)].map((row, i) => (
                 <HStack key={i} spacing={10} frame={{ maxWidth: Infinity }}>
                   {row.map(dot)}
@@ -112,26 +191,42 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
           <ListCard>
             <VStack spacing={10} padding={{ horizontal: 14, vertical: 14 }} frame={{ maxWidth: Infinity }}>
               <HStack spacing={10} frame={{ maxWidth: Infinity }} alignment="center">
-                <Rectangle fill={customColor} frame={{ width: 26, height: 26 }} clipShape="circle" />
+                <Rectangle fill={customColor} frame={{ width: 24, height: 24 }} clipShape="circle" />
                 <Text font="body" foregroundStyle={T.text}>
                   色相
                 </Text>
                 <Spacer />
-                <Text font="footnote" foregroundStyle={T.faint}>
+                <Text font="footnote" foregroundStyle={T.faint} monospacedDigit>
                   {`${Math.round(hue)}°`}
                 </Text>
                 {customOn ? (
-                  <Text font="caption" fontWeight="semibold" foregroundStyle={T.accentText}>
+                  <Text
+                    font="caption2"
+                    fontWeight="semibold"
+                    foregroundStyle={T.accentText}
+                    padding={{ horizontal: 8, vertical: 3 }}
+                    background={T.accentSoft}
+                    clipShape="capsule"
+                  >
                     使用中
                   </Text>
                 ) : null}
               </HStack>
+              <Rectangle
+                fill={{
+                  colors: ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#00C7BE", "#007AFF", "#AF52DE", "#FF2D55", "#FF3B30"],
+                  startPoint: "leading",
+                  endPoint: "trailing",
+                }}
+                frame={{ maxWidth: Infinity, height: 6 }}
+                clipShape="capsule"
+              />
               <Slider
                 min={0}
                 max={360}
                 step={1}
                 value={hue}
-                tint={T.accent}
+                tint={customColor}
                 onChanged={(v: number) => setHue(v)}
                 onEditingChanged={(editing: boolean) => {
                   if (!editing) pick(CUSTOM_PREFIX + Math.round(hue))
@@ -140,58 +235,65 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
             </VStack>
           </ListCard>
 
-          <GroupLabel text="预览" />
+          <GroupLabel text="实时预览" />
           <VStack
-            spacing={12}
-            padding={16}
+            spacing={0}
             frame={{ maxWidth: Infinity, alignment: "leading" }}
             background={T.card}
+            overlay={ringStroke(18, T.border, 0.75)}
             clipShape={shape(18)}
           >
-            <HStack spacing={12} frame={{ maxWidth: Infinity }} alignment="center">
-              <ZStack frame={{ width: 42, height: 42 }} background={T.accentSoft} clipShape={shape(11)}>
-                <Text font="title3" fontWeight="bold" foregroundStyle={T.accentText}>
-                  音
-                </Text>
-              </ZStack>
-              <VStack alignment="leading" spacing={2}>
-                <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text}>
-                  示例作品标题
-                </Text>
+            <VStack spacing={12} padding={14} frame={{ maxWidth: Infinity }}>
+              <HStack spacing={12} frame={{ maxWidth: Infinity }} alignment="center">
+                <ZStack frame={{ width: 64, height: 48 }} background={T.accentSoft} clipShape={shape(10)}>
+                  <Image systemName="headphones" font="title3" foregroundStyle={T.accent} />
+                </ZStack>
+                <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text} lineLimit={1}>
+                    示例作品标题
+                  </Text>
+                  <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
+                    社团名 · 42:18 · ★ 4.90
+                  </Text>
+                </VStack>
+              </HStack>
+              <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
+                <HStack
+                  spacing={5}
+                  padding={{ horizontal: 14, vertical: 7 }}
+                  background={T.accent}
+                  clipShape="capsule"
+                  alignment="center"
+                >
+                  <Image systemName="play.fill" font="caption2" foregroundStyle={T.onAccent} />
+                  <Text font="footnote" fontWeight="semibold" foregroundStyle={T.onAccent}>
+                    播放
+                  </Text>
+                </HStack>
+                <HStack
+                  spacing={5}
+                  padding={{ horizontal: 14, vertical: 7 }}
+                  background={T.rowBg}
+                  clipShape="capsule"
+                  alignment="center"
+                >
+                  <Image systemName="heart" font="caption2" foregroundStyle={T.text} />
+                  <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
+                    收藏
+                  </Text>
+                </HStack>
+                <Spacer />
                 <Text font="caption2" foregroundStyle={T.faint}>
-                  社团名 · 2026-09-26
+                  {activeMode === "system" ? "跟随系统" : activeMode === "light" ? "浅色" : "深色"}
                 </Text>
-              </VStack>
+              </HStack>
+            </VStack>
+            <HStack spacing={0} frame={{ maxWidth: Infinity, height: 3 }} background={T.rowBgHi}>
+              <Rectangle fill={T.accent} frame={{ width: 120, height: 3 }} />
               <Spacer />
-            </HStack>
-            <HStack spacing={8} frame={{ maxWidth: Infinity }}>
-              <Text
-                font="footnote"
-                fontWeight="semibold"
-                foregroundStyle={T.onAccent}
-                padding={{ horizontal: 16, vertical: 8 }}
-                background={T.accent}
-                clipShape="capsule"
-              >
-                播放
-              </Text>
-              <Text
-                font="footnote"
-                fontWeight="semibold"
-                foregroundStyle={T.text}
-                padding={{ horizontal: 16, vertical: 8 }}
-                background={T.rowBg}
-                clipShape="capsule"
-              >
-                收藏
-              </Text>
-              <Spacer />
-              <Text font="caption2" foregroundStyle={T.faint}>
-                当前模式：{themeMode() === "system" ? "跟随系统" : themeMode() === "light" ? "浅色" : "深色"}
-              </Text>
             </HStack>
           </VStack>
-        </VStack>
+        </SettingsColumn>
       </ScrollView>
     </ZStack>
   )

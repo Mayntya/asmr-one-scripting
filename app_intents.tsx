@@ -24,15 +24,18 @@ export const WidgetPlayerIntent = AppIntentManager.register<WidgetAction>({
     } catch {}
 
     const cur = readWidgetState()
-    if (cur != null) {
+    // 仅在主脚本心跳尚活跃时做乐观更新，避免主程序已挂起时小组件显示假播放态
+    if (cur != null && (cur.playing || now - cur.ts < 45000)) {
       if (action === "toggle") {
         cur.playing = !cur.playing
       } else if (action === "next" && cur.count > 0) {
         cur.index = (cur.index + 1) % cur.count
+        if (typeof cur.nextTitle === "string" && cur.nextTitle.length > 0) cur.title = cur.nextTitle
         cur.time = 0
         cur.playing = true
       } else if (action === "prev" && cur.count > 0) {
         cur.index = (cur.index - 1 + cur.count) % cur.count
+        if (typeof cur.prevTitle === "string" && cur.prevTitle.length > 0) cur.title = cur.prevTitle
         cur.time = 0
         cur.playing = true
       }

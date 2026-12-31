@@ -1,7 +1,6 @@
 import {
   HStack,
   Image,
-  Navigation,
   NavigationLink,
   Rectangle,
   ScrollView,
@@ -12,12 +11,13 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { present } from "../lib/platform"
+import { isMac, present } from "../lib/platform"
 import { library } from "../lib/store"
-import { authUser, onAuthChange } from "../lib/api"
+import { apiHostLabel, authUser, onAuthChange, onHostChange } from "../lib/api"
+import { fmtBytes, offlineBytes, offlineList, subscribeOffline } from "../lib/downloads"
 import { fmtHM, totals } from "../lib/stats"
-import { currentAccent, shape, themeMode, usePalette } from "../lib/theme"
-import { GroupLabel, ListCard, ListRow, PageHeader } from "./parts"
+import { shape, themeMode, usePalette } from "../lib/theme"
+import { GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 import { StatsPage } from "./StatsPage"
 import { StoragePage } from "./StoragePage"
 import { LoginPage } from "./LoginPage"
@@ -25,6 +25,7 @@ import { AppearanceSheet } from "./AppearancePage"
 import { checkUpdate, openReleasePage, openUpdate } from "../lib/update"
 import { useUpdate } from "./UpdateBanner"
 import { WebdavSheet } from "./WebdavPage"
+import { GatewaySheet } from "./GatewayPage"
 import { davLastSync, loadDavConfig, onDavChange } from "../lib/webdav"
 import { fileAccessDenied } from "../lib/filestore"
 
@@ -39,6 +40,7 @@ function dayTime(at: number): string {
   const p = (n: number) => (n < 10 ? "0" + n : String(n))
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
 function useVersion() {
   const [v, setV] = useState(0)
   useEffect(() => {
@@ -57,14 +59,41 @@ function Link({ to, row }: { to: ReturnType<typeof StatsPage> | any; row: Return
   )
 }
 
+function StatTile({ label, value }: { label: string; value: string }) {
+  const T = usePalette()
+  return (
+    <VStack
+      alignment="leading"
+      spacing={4}
+      padding={{ horizontal: 12, vertical: 10 }}
+      frame={{ maxWidth: Infinity, alignment: "leading" }}
+      background={T.rowBg}
+      clipShape={shape(14)}
+    >
+      <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
+        {label}
+      </Text>
+      <Text font="headline" fontWeight="bold" foregroundStyle={T.text} lineLimit={1}>
+        {value}
+      </Text>
+    </VStack>
+  )
+}
+
 export function ProfilePage({ onClose }: { onClose: () => void }) {
   const T = usePalette()
   useVersion()
   useDavVersion()
+  const [offVer, setOffVer] = useState(0)
+  useEffect(() => subscribeOffline(() => setOffVer((x) => x + 1)), [])
   const t = totals()
   const size = library.rawSize
+  const offCount = offVer >= 0 ? offlineList().length : 0
+  const offBytes = offVer >= 0 ? offlineBytes() : 0
   const [user, setUser] = useState<string | null>(authUser())
+  const [hostLabel, setHostLabel] = useState<string>(() => apiHostLabel())
   useEffect(() => onAuthChange(() => setUser(authUser())), [])
+  useEffect(() => onHostChange(() => setHostLabel(apiHostLabel())), [])
   const up = useUpdate()
   const dav = loadDavConfig()
   const davLast = davLastSync()
@@ -77,140 +106,150 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
       ? `上次同步 ${dayTime(davLast.at)}`
       : `上次失败：${davLast.message}`
 
+  const modeText = themeMode() === "system" ? "跟随系统" : themeMode() === "light" ? "浅色" : "深色"
+  const avatarLabel = user != null && user.trim().length > 0 ? user.trim().slice(0, 1).toUpperCase() : ""
+
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
       <Rectangle fill={T.bg} ignoresSafeArea />
       <ScrollView navigationBarVisibility="hidden">
-        <VStack
-          spacing={10}
-          padding={{ horizontal: 16, top: 8, bottom: 150 }}
-          frame={{ maxWidth: Infinity }}
-        >
-          <PageHeader title="我的" right="完成" onRight={onClose} />
+        <SettingsColumn padBottom={150}>
+          <PageHeader
+            title="我的"
+            right={isMac ? undefined : "完成"}
+            onRight={isMac ? undefined : onClose}
+          />
 
-          <VStack
-            alignment="leading"
-            spacing={12}
-            padding={{ horizontal: 18, vertical: 18 }}
-            frame={{ maxWidth: Infinity, alignment: "leading" }}
-            background={T.card}
-            border={{ style: T.border, width: 0.6 }}
-            clipShape={shape(18)}
+          {/* 顶部融合卡片：账号身份 + 收听数据瓷砖 */}
+          <ZStack
+            frame={{ maxWidth: Infinity }}
+            clipShape={shape(22)}
+            overlay={ringStroke(22, T.border, 0.75)}
           >
-            <HStack frame={{ maxWidth: Infinity }} alignment="center">
-              <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity, alignment: "leading" }}>
-                <Text font="caption" fontWeight="semibold" foregroundStyle={T.accentText}>
-                  累计收听
-                </Text>
-                <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
-                  {t.seconds > 0 ? fmtHM(t.seconds) : "0 分钟"}
-                </Text>
-              </VStack>
-              <ZStack
-                frame={{ width: 46, height: 46 }}
-                mask={<Rectangle fill="#FFFFFF" clipShape={shape(23)} />}
-              >
-                <Rectangle fill={T.accentSoft} frame={{ width: 46, height: 46 }} clipShape={shape(23)} />
-                <Image systemName="headphones" font="title3" fontWeight="semibold" foregroundStyle={T.accent} />
-              </ZStack>
-            </HStack>
-            <Rectangle fill={T.border} frame={{ maxWidth: Infinity, height: 0.5 }} />
-            <HStack spacing={16} frame={{ maxWidth: Infinity }}>
-              <HStack spacing={4}>
-                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
-                  {String(t.workCount)}
-                </Text>
-                <Text font="caption2" foregroundStyle={T.faint}>
-                  部作品
-                </Text>
-              </HStack>
-              <HStack spacing={4}>
-                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
-                  {String(t.trackCount)}
-                </Text>
-                <Text font="caption2" foregroundStyle={T.faint}>
-                  个单集
-                </Text>
-              </HStack>
-              <HStack spacing={4}>
-                <Text font="footnote" fontWeight="semibold" foregroundStyle={T.text}>
-                  {String(library.favorites.length)}
-                </Text>
-                <Text font="caption2" foregroundStyle={T.faint}>
-                  部收藏
-                </Text>
-              </HStack>
-              <Spacer />
-            </HStack>
-          </VStack>
-
-          <GroupLabel text="收听" />
-          <ListCard>
-            <Link
-              to={<StatsPage />}
-              row={
-                <ListRow
-                  icon="waveform"
-                  title="收听"
-                  detail="时长、时段、最常听的社团与标签"
-                  chevron
-                  last
-                />
-              }
+            <Rectangle
+              fill={{
+                colors: T.scheme === "dark" ? [T.cardHi, T.card] : [T.card, T.cardLo],
+                startPoint: "topLeading",
+                endPoint: "bottomTrailing",
+              }}
+              frame={{ maxWidth: Infinity, maxHeight: Infinity }}
             />
-          </ListCard>
+            <VStack spacing={0} frame={{ maxWidth: Infinity }}>
+              <NavigationLink destination={<LoginPage />} buttonStyle="plain">
+                <HStack spacing={12} padding={{ horizontal: 16, vertical: 16 }} frame={{ maxWidth: Infinity }} alignment="center">
+                  <ZStack frame={{ width: 48, height: 48 }} background={T.accentSoft} clipShape="circle">
+                    {user != null && avatarLabel.length > 0 ? (
+                      <Text font="title3" fontWeight="bold" foregroundStyle={T.accent}>
+                        {avatarLabel}
+                      </Text>
+                    ) : (
+                      <Image systemName="headphones" font="title3" fontWeight="semibold" foregroundStyle={T.accent} />
+                    )}
+                  </ZStack>
+                  <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity, alignment: "leading" }}>
+                    <Text font="headline" fontWeight="bold" foregroundStyle={T.text} lineLimit={1}>
+                      {user != null ? user : "登录 asmr.one 账号"}
+                    </Text>
+                    <Text font="caption" foregroundStyle={T.sub} lineLimit={1}>
+                      {user != null ? "asmr.one · 云端收藏已连接" : "同步云端收藏夹与歌单"}
+                    </Text>
+                  </VStack>
+                  {user != null ? (
+                    <Text
+                      font="caption2"
+                      fontWeight="semibold"
+                      foregroundStyle={T.scheme === "dark" ? "#4ADE80" : "#15803D"}
+                      padding={{ horizontal: 9, vertical: 4 }}
+                      background="rgba(34, 197, 94, 0.16)"
+                      clipShape="capsule"
+                    >
+                      已登录
+                    </Text>
+                  ) : (
+                    <HStack
+                      spacing={2}
+                      padding={{ horizontal: 11, vertical: 6 }}
+                      background={T.accent}
+                      clipShape="capsule"
+                      alignment="center"
+                    >
+                      <Text font="caption2" fontWeight="semibold" foregroundStyle={T.onAccent}>
+                        去登录
+                      </Text>
+                      <Image systemName="chevron.right" font="caption2" fontWeight="semibold" foregroundStyle={T.onAccent} />
+                    </HStack>
+                  )}
+                </HStack>
+              </NavigationLink>
 
-          <GroupLabel text="外观" />
+              <Rectangle fill={T.border} frame={{ maxWidth: Infinity, height: 0.5 }} padding={{ horizontal: 16 }} />
+
+              <NavigationLink destination={<StatsPage />} buttonStyle="plain">
+                <VStack spacing={10} padding={14} frame={{ maxWidth: Infinity }}>
+                  <HStack spacing={8} frame={{ maxWidth: Infinity }}>
+                    <StatTile label="累计收听" value={t.seconds > 0 ? fmtHM(t.seconds) : "0 分钟"} />
+                    <StatTile label="听过作品" value={`${t.workCount} 部`} />
+                    <StatTile label="我的收藏" value={`${library.favorites.length} 部`} />
+                  </HStack>
+                  <HStack spacing={4} padding={{ horizontal: 2 }} frame={{ maxWidth: Infinity }} alignment="center">
+                    <Image systemName="waveform" font="caption2" foregroundStyle={T.accentText} />
+                    <Text font="caption" fontWeight="medium" foregroundStyle={T.accentText}>
+                      查看收听口味与时段报告
+                    </Text>
+                    <Spacer />
+                    <Image systemName="chevron.right" font="caption2" fontWeight="semibold" foregroundStyle={T.accentText} />
+                  </HStack>
+                </VStack>
+              </NavigationLink>
+            </VStack>
+          </ZStack>
+
+          <GroupLabel text="偏好与数据" />
           <ListCard>
             <ListRow
               icon="paintbrush.pointed"
+              iconBg="#8B5CF6"
               title="外观"
               detail="明暗模式与主题色调"
-              value={themeMode() === "system" ? "跟随系统" : themeMode() === "light" ? "浅色" : "深色"}
+              dot={T.accent}
+              value={modeText}
               chevron
-              last
               onTap={() =>
                 present({ element: <AppearanceSheet />, modalPresentationStyle: "pageSheet" })
               }
             />
-          </ListCard>
-
-          <GroupLabel text="同步" />
-          <ListCard>
             <ListRow
               icon="arrow.triangle.2.circlepath"
+              iconBg="#0EA5E9"
               title="WebDAV 同步"
               detail={davDetail}
-              value={dav != null ? "已开启" : undefined}
+              dot={dav == null ? undefined : davLast?.ok === false ? "#F59E0B" : "#22C55E"}
+              value={dav != null ? "已开启" : "未配置"}
               chevron
-              last
               onTap={() =>
                 present({ element: <WebdavSheet />, modalPresentationStyle: "pageSheet" })
               }
             />
-          </ListCard>
-
-          <GroupLabel text="本机" />
-          <ListCard>
+            <ListRow
+              icon="network"
+              iconBg="#10B981"
+              title="线路网关"
+              detail="自动容灾切换与测速择优"
+              value={hostLabel}
+              chevron
+              onTap={() =>
+                present({ element: <GatewaySheet />, modalPresentationStyle: "pageSheet" })
+              }
+            />
             <Link
               to={<StoragePage />}
               row={
                 <ListRow
                   icon="internaldrive"
-                  title="存储"
-                  detail="播放记录与本机数据"
-                  value={size > 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : undefined}
-                  chevron
-                />
-              }
-            />
-            <Link
-              to={<LoginPage />}
-              row={
-                <ListRow
-                  icon="person.crop.circle"
-                  title="账号"
-                  detail={user != null ? `${user} · asmr.one` : "未登录"}
+                  iconBg="#F59E0B"
+                  title="存储与离线"
+                  detail={offCount > 0 ? `${offCount} 部离线缓存 · ${library.history.length} 条记录` : "播放记录与本机数据"}
+                  value={fmtBytes(size + offBytes)}
                   chevron
                   last
                 />
@@ -222,6 +261,7 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
           <ListCard>
             <ListRow
               icon="arrow.down.circle"
+              iconBg="#6366F1"
               title="检查更新"
               detail={
                 up.checking
@@ -234,7 +274,9 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
                   ? "已经是最新版本"
                   : `当前版本 v${up.current}`
               }
-              value={up.fresh && up.latest != null ? `v${up.latest.version}` : undefined}
+              badge={up.fresh && up.latest != null ? `v${up.latest.version}` : undefined}
+              badgeBg={T.accent}
+              badgeFg={T.onAccent}
               chevron
               onTap={async () => {
                 const rel = await checkUpdate(true)
@@ -243,31 +285,44 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
             />
             <ListRow
               icon="safari"
-              title="打开发布页"
-              detail="GitHub · 更新日志与历史版本"
+              iconBg="#14B8A6"
+              title="GitHub 发布页"
+              detail="更新日志与历史版本"
               chevron
               last
               onTap={() => openReleasePage()}
             />
           </ListCard>
 
-          <HStack spacing={0} padding={{ horizontal: 4, top: 10 }} frame={{ maxWidth: Infinity }}>
-            <VStack alignment="leading" spacing={3}>
-              <Text font="caption2" foregroundStyle={T.faint}>
+          {fileAccessDenied() ? (
+            <HStack
+              spacing={10}
+              padding={12}
+              frame={{ maxWidth: Infinity }}
+              background="rgba(245, 158, 11, 0.12)"
+              overlay={ringStroke(14, "rgba(245, 158, 11, 0.35)", 0.75)}
+              clipShape={shape(14)}
+              alignment="top"
+            >
+              <Image systemName="exclamationmark.triangle.fill" font="subheadline" foregroundStyle="#F59E0B" />
+              <Text font="caption2" foregroundStyle={T.text} multilineTextAlignment="leading">
+                文件权限未开启：收藏 / 历史 / 断点已改存本地存储；离线下载和缓存需在 设置 → 脚本权限 里允许 ASMR One。
+              </Text>
+            </HStack>
+          ) : null}
+
+          <VStack spacing={4} padding={{ top: 14 }} frame={{ maxWidth: Infinity }} alignment="center">
+            <HStack spacing={5} alignment="center">
+              <Image systemName="headphones" font="caption2" foregroundStyle={T.faint} />
+              <Text font="caption" fontWeight="medium" foregroundStyle={T.sub}>
                 {`ASMR One v${up.current}`}
               </Text>
-              <Text font="caption2" foregroundStyle={T.faint}>
-                音频与封面均在线播放，不占本机空间。
-              </Text>
-              {fileAccessDenied() ? (
-                <Text font="caption2" foregroundStyle={T.accentText}>
-                  文件权限未开启：收藏 / 历史 / 断点已改存本地存储；离线下载和缓存需在 设置 → 脚本权限 里允许 ASMR One。
-                </Text>
-              ) : null}
-            </VStack>
-            <Spacer />
-          </HStack>
-        </VStack>
+            </HStack>
+            <Text font="caption2" foregroundStyle={T.faint} multilineTextAlignment="center">
+              音频与封面在线播放，按需下载离线缓存
+            </Text>
+          </VStack>
+        </SettingsColumn>
       </ScrollView>
     </ZStack>
   )

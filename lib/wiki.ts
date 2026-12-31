@@ -6,6 +6,8 @@
  * 作品条目大量可能不存在（站里只收了一千部左右），命中与否都缓存。
  */
 import { fetch } from "scripting"
+import { withTimeout } from "./api"
+import { rjCode } from "./theme"
 
 const HOST = "https://www.j-asmr-wiki.com"
 
@@ -96,44 +98,22 @@ function writeCache(file: string, obj: any) {
   }
 }
 
-/** Wikitext 里全是实体，统一在这里还原。 */
+/** Wikitext 里全是实体，先去 HTML 标签再还原实体，避免误删文本中的 <...>。 */
 function decode(s: string): string {
   return s
     .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, "")
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&quot;/g, '"')
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
-    .replace(/<[^>]+>/g, "")
     .replace(/\s+/g, " ")
     .trim()
 }
 
 const REQ_TIMEOUT = 10000
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    let done = false
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      reject(new Error("请求超时"))
-    }, ms)
-    p.then((v) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      resolve(v)
-    }).catch((e) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      reject(e)
-    })
-  })
-}
 
 async function getHtml(path: string): Promise<string | null> {
   try {
@@ -155,9 +135,7 @@ async function getHtml(path: string): Promise<string | null> {
 
 /** 本地作品 id（432317）↔ DLsite RJ 号（RJ432317）。 */
 export function workRj(id: number | string): string {
-  const d = String(id).replace(/\D/g, "")
-  // DLsite：老作品 6 位（RJ432317），新作品 8 位（RJ011712782）
-  return "RJ" + (d.length >= 7 ? d.padStart(8, "0") : d)
+  return rjCode(id)
 }
 
 export function rjText(rj: string): string {
@@ -172,130 +150,187 @@ function bodyOf(html: string): string {
   return html.slice(s, cut > s ? cut : undefined)
 }
 
+const inflightWork = new Map<string, Promise<WikiWork | null>>()
+let inflightCollections: Promise<WikiCollection[]> | null = null
+const inflightCollection = new Map<string, Promise<WikiCollectionDetail | null>>()
+
+function readRawCache<T>(file: string): T | null {
+  try {
+    const dir = rootDir()
+    const obj: any = dir == null ? memCache.get(file) : (() => {
+      const path = dir + "/" + file
+      if (!FileManager.existsSync(path)) return null
+      return JSON.parse(FileManager.readAsStringSync(path))
+    })()
+    return obj != null ? (obj as T) : null
+  } catch {
+    return null
+  }
+}
+
 export async function fetchWikiWork(rj: string): Promise<WikiWork | null> {
   const key = rjText(rj)
   const cacheName = `work-${key}.json`
-  // 负缓存用短 TTL：先看没命中的，过期了才允许再去问一次
-  const miss = readCache<WikiWork>(cacheName, MISS_TTL)
-  if (miss != null && miss.rj.length === 0) return null
-  const cached = readCache<WikiWork>(cacheName, WORK_TTL)
-  if (cached != null && cached.rj.length > 0) return cached
-  const html = await getHtml(`/zh/works/${key}`)
-  if (html == null) return null
-
-  const body = bodyOf(html)
-  const h1 = /<h1 class="text-3xl[^"]*">([\s\S]*?)<\/h1>/.exec(body)
-  if (!h1) {
-    writeCache(cacheName, { rj: "", saved: Date.now() })
-    return null
+  const raw = readRawCache<WikiWork>(cacheName)
+  if (raw != null && typeof raw.saved === "number") {
+    const age = Date.now() - raw.saved
+    // 负缓存用短 TTL，正缓存用长 TTL，只读一次盘
+    if (raw.rj.length === 0 && age <= MISS_TTL) return null
+    if (raw.rj.length > 0 && age <= WORK_TTL) return raw
   }
+  const ongoing = inflightWork.get(key)
+  if (ongoing != null) return ongoing
+  const task = (async () => {
+    const html = await getHtml(`/zh/works/${key}`)
+    if (html == null) return null
 
-  const jp = /<h1 class="text-3xl[\s\S]*?<\/h1>\s*<p class="mt-1[^"]*">([\s\S]*?)<\/p>/.exec(body)
-  const desc = /关于本作品<\/h2>\s*<p[^>]*>([\s\S]*?)<\/p>/.exec(body)
-  const ul = /您会喜欢的理由<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/.exec(body)
-  const flat = body.replace(/<!--[\s\S]*?-->/g, "")
-  const fmt = /格式:\s*([^<]+)<\/span>/.exec(flat)
-  const size = /大小:\s*([^<]+)<\/span>/.exec(flat)
-
-  const highlights: string[] = []
-  if (ul) {
-    const re = /<li[^>]*>[\s\S]*?<\/span>([\s\S]*?)<\/li>/g
-    let m: RegExpExecArray | null
-    while ((m = re.exec(ul[1])) && highlights.length < 6) {
-      const t = decode(m[1])
-      if (t.length > 0) highlights.push(t)
+    const body = bodyOf(html)
+    const h1 = /<h1 class="text-3xl[^"]*">([\s\S]*?)<\/h1>/.exec(body)
+    if (!h1) {
+      writeCache(cacheName, { rj: "", saved: Date.now() })
+      return null
     }
-  }
 
-  const work: WikiWork = {
-    rj: key,
-    title: decode(h1[1]),
-    jpTitle: jp ? decode(jp[1]) : "",
-    desc: desc ? decode(desc[1]) : "",
-    highlights,
-    format: fmt ? decode(fmt[1]) : "",
-    size: size ? decode(size[1]) : "",
-    r18: /R18<\/?span|>R18</.test(body),
-    saved: Date.now(),
+    const jp = /<h1 class="text-3xl[\s\S]*?<\/h1>\s*<p class="mt-1[^"]*">([\s\S]*?)<\/p>/.exec(body)
+    const desc = /关于本作品<\/h2>\s*<p[^>]*>([\s\S]*?)<\/p>/.exec(body)
+    const ul = /您会喜欢的理由<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/.exec(body)
+    const flat = body.replace(/<!--[\s\S]*?-->/g, "")
+    const fmt = /格式:\s*([^<]+)<\/span>/.exec(flat)
+    const size = /大小:\s*([^<]+)<\/span>/.exec(flat)
+
+    const highlights: string[] = []
+    if (ul) {
+      const re = /<li[^>]*>[\s\S]*?<\/span>([\s\S]*?)<\/li>/g
+      let m: RegExpExecArray | null
+      while ((m = re.exec(ul[1])) && highlights.length < 6) {
+        const t = decode(m[1])
+        if (t.length > 0) highlights.push(t)
+      }
+    }
+
+    const work: WikiWork = {
+      rj: key,
+      title: decode(h1[1]),
+      jpTitle: jp ? decode(jp[1]) : "",
+      desc: desc ? decode(desc[1]) : "",
+      highlights,
+      format: fmt ? decode(fmt[1]) : "",
+      size: size ? decode(size[1]) : "",
+      r18: /R18<\/?span|>R18</.test(body),
+      saved: Date.now(),
+    }
+    writeCache(cacheName, work)
+    return work
+  })()
+  inflightWork.set(key, task)
+  try {
+    return await task
+  } finally {
+    inflightWork.delete(key)
   }
-  writeCache(cacheName, work)
-  return work
 }
 
 export async function fetchCollections(): Promise<WikiCollection[]> {
   const cached = readCache<{ items: WikiCollection[]; saved: number }>("collections.json", INDEX_TTL)
   if (cached) return cached.items
+  if (inflightCollections != null) return inflightCollections
 
-  const html = await getHtml("/zh/features")
-  if (html == null) return []
+  const task = (async () => {
+    const html = await getHtml("/zh/features")
+    if (html == null) return []
 
-  const items: WikiCollection[] = []
-  // 卡片：<a href="/zh/features/<slug>">…</a>，里面带标题与摘要
-  const re = /<a[^>]+href="\/zh\/features\/([a-z0-9-]+)"[\s\S]*?<\/a>/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(html))) {
-    const slug = m[1]
-    if (items.some((it) => it.slug === slug)) continue
-    const block = m[0]
-    const h3 = /<h3[^>]*>([\s\S]*?)<\/h3>/.exec(block)
-    const p = /<p[^>]*>([\s\S]*?)<\/p>/.exec(block)
-    const cnt = /(\d+)\s*部作品/.exec(block.replace(/<[^>]+>/g, " "))
-    if (!h3) continue
-    const count = cnt ? Number(cnt[1]) : 0
-    if (count === 0) continue
-    items.push({
-      slug,
-      title: decode(h3[1]),
-      blurb: p ? decode(p[1]) : "",
-      count,
-      saved: 0,
-    })
+    const items: WikiCollection[] = []
+    // 卡片：<a href="/zh/features/<slug>">…</a>，里面带标题与摘要
+    const re = /<a[^>]+href="\/zh\/features\/([a-z0-9-]+)"[\s\S]*?<\/a>/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(html))) {
+      const slug = m[1]
+      if (items.some((it) => it.slug === slug)) continue
+      const block = m[0]
+      const h3 = /<h3[^>]*>([\s\S]*?)<\/h3>/.exec(block)
+      const p = /<p[^>]*>([\s\S]*?)<\/p>/.exec(block)
+      const cnt = /(\d+)\s*部作品/.exec(block.replace(/<[^>]+>/g, " "))
+      if (!h3) continue
+      const count = cnt ? Number(cnt[1]) : 0
+      if (count === 0) continue
+      items.push({
+        slug,
+        title: decode(h3[1]),
+        blurb: p ? decode(p[1]) : "",
+        count,
+        saved: 0,
+      })
+    }
+    writeCache("collections.json", { items, saved: Date.now() })
+    return items
+  })()
+  inflightCollections = task
+  try {
+    return await task
+  } finally {
+    inflightCollections = null
   }
-  writeCache("collections.json", { items, saved: Date.now() })
-  return items
 }
 
 export async function fetchCollection(slug: string): Promise<WikiCollectionDetail | null> {
   const cacheName = `col-${slug}.json`
   const cached = readCache<WikiCollectionDetail>(cacheName, COLL_TTL)
   if (cached) return cached
+  const ongoing = inflightCollection.get(slug)
+  if (ongoing != null) return ongoing
 
-  const html = await getHtml(`/zh/features/${slug}`)
-  if (html == null) return null
-  const body = bodyOf(html)
+  const task = (async () => {
+    const html = await getHtml(`/zh/features/${slug}`)
+    if (html == null) return null
+    const body = bodyOf(html)
 
-  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(body)
-  if (!h1) return null
+    const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(body)
+    if (!h1) return null
 
-  // 每部作品都带一个 /zh/works/RJxxxx 链接，随后是「为何推荐」段落。
-  const picks: WikiPick[] = []
-  const seen = new Set<string>()
-  const linkRe = /<a[^>]+href="\/zh\/works\/(RJ[0-9A-Z]+)"/g
-  let m: RegExpExecArray | null
-  while ((m = linkRe.exec(body))) {
-    const rj = m[1].toUpperCase()
-    if (seen.has(rj)) continue
-    seen.add(rj)
-    const after = body.slice(m.index, m.index + 3000)
-    const why = /为何推荐<\/h4>\s*<div[^>]*>([\s\S]*?)<\/div>/.exec(after)
-    const h3s: string[] = []
-    const h3Re = /<h3[^>]*>([\s\S]*?)<\/h3>/g
-    let h3m: RegExpExecArray | null
-    while ((h3m = h3Re.exec(after))) {
-      const t = decode(h3m[1]).replace(/^#\d+\.\s*/, "")
-      if (t.length > 0) h3s.push(t)
+    // 先收集每个作品链接的起始位置，按相邻边界切片，避免短条目串到下一部
+    const hits: { rj: string; index: number }[] = []
+    const seen = new Set<string>()
+    const linkRe = /<a[^>]+href="\/zh\/works\/(RJ[0-9A-Z]+)"/g
+    let m: RegExpExecArray | null
+    while ((m = linkRe.exec(body))) {
+      const rj = m[1].toUpperCase()
+      if (seen.has(rj)) continue
+      seen.add(rj)
+      hits.push({ rj, index: m.index })
     }
-    const title = h3s.find((t) => !t.startsWith("Best for")) ?? ""
-    picks.push({ rj, title, why: why ? decode(why[1]).replace(/^["“]+/, "").replace(/["”]+$/, "").trim() : "" })
-  }
 
-  const detail: WikiCollectionDetail = {
-    slug,
-    title: decode(h1[1]),
-    intro: "",
-    picks,
-    saved: Date.now(),
+    const picks: WikiPick[] = []
+    for (let i = 0; i < hits.length; i++) {
+      const start = hits[i].index
+      const nextStart = i + 1 < hits.length ? hits[i + 1].index : start + 3500
+      const end = Math.min(nextStart, start + 3500)
+      const after = body.slice(start, end)
+      const why = /为何推荐<\/h4>\s*<div[^>]*>([\s\S]*?)<\/div>/.exec(after)
+      const h3s: string[] = []
+      const h3Re = /<h3[^>]*>([\s\S]*?)<\/h3>/g
+      let h3m: RegExpExecArray | null
+      while ((h3m = h3Re.exec(after))) {
+        const t = decode(h3m[1]).replace(/^#\d+\.\s*/, "")
+        if (t.length > 0) h3s.push(t)
+      }
+      const title = h3s.find((t) => !t.startsWith("Best for")) ?? ""
+      picks.push({ rj: hits[i].rj, title, why: why ? decode(why[1]).replace(/^["“]+/, "").replace(/["”]+$/, "").trim() : "" })
+    }
+
+    const detail: WikiCollectionDetail = {
+      slug,
+      title: decode(h1[1]),
+      intro: "",
+      picks,
+      saved: Date.now(),
+    }
+    writeCache(cacheName, detail)
+    return detail
+  })()
+  inflightCollection.set(slug, task)
+  try {
+    return await task
+  } finally {
+    inflightCollection.delete(slug)
   }
-  writeCache(cacheName, detail)
-  return detail
 }

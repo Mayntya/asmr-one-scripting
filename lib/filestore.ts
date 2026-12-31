@@ -15,7 +15,20 @@ export function fileAccessDenied(): boolean {
   return denied
 }
 
+/** 拼接 Documents 目录路径，避免 documentsDirectory 缺少尾斜杠时拼错。 */
+export function joinDocPath(name: string): string {
+  const dir = FileManager.documentsDirectory || ""
+  const clean = name.replace(/^\/+/, "")
+  if (dir.length === 0) return clean
+  return dir.endsWith("/") ? dir + clean : dir + "/" + clean
+}
+
 export function readDataFile(filePath: string, storageKey: string): string | null {
+  // 写磁盘成功时会自动删掉 storageKey；如果它还在，说明最近一次写盘失败，它比磁盘上的旧文件更新。
+  try {
+    const s = Storage.get<string>(storageKey)
+    if (typeof s === "string" && s.length > 0) return s
+  } catch {}
   try {
     if (FileManager.existsSync(filePath)) {
       const s = FileManager.readAsStringSync(filePath)
@@ -25,12 +38,7 @@ export function readDataFile(filePath: string, storageKey: string): string | nul
     const msg = String(e == null ? "" : (e.message ?? e))
     if (msg.includes("无权") || msg.includes("permission") || msg.includes("Permission")) denied = true
   }
-  try {
-    const s = Storage.get<string>(storageKey)
-    return typeof s === "string" && s.length > 0 ? s : null
-  } catch {
-    return null
-  }
+  return null
 }
 
 export function writeDataFile(filePath: string, storageKey: string, text: string): void {

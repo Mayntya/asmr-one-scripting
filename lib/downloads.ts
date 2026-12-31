@@ -1,5 +1,5 @@
 import type { TrackNode, Work } from "./api"
-import { assetUrl, fixWorkHosts } from "./api"
+import { assetUrl, fixWorkHosts, onHostChange } from "./api"
 
 /**
  * 离线缓存。文件放 App Group（不进 iCloud 同步，也不出现在「文件」App 里），
@@ -55,6 +55,7 @@ interface Task {
   rel: string
   state: "queued" | "running"
   ratio: number
+  bytesGot: number
   work: Work
   cancel: () => void
 }
@@ -158,6 +159,13 @@ export function isTrackOffline(workId: number, trackKey: string): boolean {
   return offlinePath(workId, trackKey) != null
 }
 
+/** 从内存索引生成已离线曲目 key 集合，避免列表渲染时逐行同步 stat 磁盘。 */
+export function offlineKeySet(workId: number): Set<string> {
+  const w = offlineOf(workId)
+  if (w == null) return new Set()
+  return new Set(w.tracks.map((t) => t.key))
+}
+
 /** 断网时用：从缓存索引凭空造一份曲目表，播放器会直接读本地文件。 */
 export function offlineNodes(workId: number): TrackNode[] {
   const w = offlineOf(workId)
@@ -192,9 +200,20 @@ function isAudioExt(ext: string): boolean {
   return AUDIO_EXTS.includes(ext)
 }
 
+function shortHash(s: string): string {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0).toString(16).padStart(8, "0")
+}
+
 function fileNameFor(track: TrackNode): string {
-  const base = track.key.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64)
-  return `${base}.${audioExt(track.title)}`
+  const cleaned = track.key.replace(/[^a-zA-Z0-9_-]/g, "_")
+  const base = cleaned.slice(0, 64)
+  const suffix = cleaned !== track.key || cleaned.length > 64 ? `_${shortHash(track.key)}` : ""
+  return `${base}${suffix}.${audioExt(track.title)}`
 }
 
 /** ——— 版本分组：目录 × 格式，用来让用户挑着下 ——— */
@@ -316,11 +335,22 @@ function pump() {
   }
 }
 
-function finishTask(task: Task) {
+function safeRemove(path: string) {
+  try {
+    if (FileManager.existsSync(path)) FileManager.removeSync(path)
+  } catch {}
+}
+
+function finishTask(task: Task, succeeded: boolean) {
   tasks = tasks.filter((t) => t.id !== task.id)
   const b = batches.get(task.workId)
   if (b != null) {
-    b.done += 1
+    if (succeeded) {
+      b.done += 1
+    } else {
+      // 失败不计入已完成数，从总数里扣掉
+      b.total = Math.max(b.done, b.total - 1)
+    }
     if (b.done >= b.total) batches.delete(task.workId)
   }
   persistQueue()
@@ -331,63 +361,88 @@ function finishTask(task: Task) {
 function start(task: Task) {
   task.state = "running"
   task.ratio = 0
+  task.bytesGot = 0
   emit()
 
   let settled = false
+  let watchTimer: any = null
+  const clearWatch = () => {
+    if (watchTimer != null) {
+      clearTimeout(watchTimer)
+      watchTimer = null
+    }
+  }
   const settle = (err?: any) => {
     if (settled) return
     settled = true
-    if (err == null) {
-      const sz = fileSize(task.dest)
-      upsertTrack(task.work, task, sz)
-      finishTask(task)
-      return
-    }
-    // 已经在 tasks 里被移除的，就是用户主动取消，不报错
+    clearWatch()
+    // 已经被移除的（取消 / 删除离线），无论成功失败都清理残留并直接返回，防止已删条目复活
     if (!tasks.some((t) => t.id === task.id)) {
+      safeRemove(task.dest)
       pump()
       return
     }
+    if (err == null) {
+      const sz = fileSize(task.dest)
+      if (sz > 0) {
+        upsertTrack(task.work, task, sz)
+        finishTask(task, true)
+      } else {
+        safeRemove(task.dest)
+        lastError = { workId: task.workId, message: "下载文件为空" }
+        finishTask(task, false)
+      }
+      return
+    }
+    safeRemove(task.dest)
     lastError = { workId: task.workId, message: String(err?.message ?? err) }
-    finishTask(task)
+    finishTask(task, false)
   }
 
   downloadOne(
     task.url,
     task.dest,
     (got, expect) => {
+      task.bytesGot = got
       task.ratio = expect > 0 ? Math.min(1, got / expect) : 0
       emit()
     },
     (cancel) => {
-      task.cancel = cancel
+      task.cancel = () => {
+        clearWatch()
+        cancel()
+      }
     }
   )
     .then(() => settle())
     .catch((e: any) => settle(e))
 
-  // 后台会话偶尔会把 onFinish 弄丢，进度长时间不动就当成失败，别占着并发槽
-  const watch = async () => {
-    let lastRatio = -1
-    let stalls = 0
-    while (!settled && tasks.some((t) => t.id === task.id) && task.state === "running") {
-      await new Promise<void>((r) => setTimeout(r, 15000))
+  // 后台会话偶尔会把 onFinish 弄丢；按已接收字节判断进展（兼容无 Content-Length 的分块传输）
+  let lastBytes = -1
+  let stalls = 0
+  const scheduleWatch = () => {
+    if (settled || !tasks.some((t) => t.id === task.id) || task.state !== "running") return
+    watchTimer = setTimeout(() => {
+      watchTimer = null
       if (settled || !tasks.some((t) => t.id === task.id)) return
-      if (task.ratio !== lastRatio) {
-        lastRatio = task.ratio
+      if (task.bytesGot !== lastBytes) {
+        lastBytes = task.bytesGot
         stalls = 0
-        continue
+        scheduleWatch()
+        return
       }
       stalls += 1
-      if (stalls < 8) continue
+      if (stalls < 8) {
+        scheduleWatch()
+        return
+      }
       try {
         task.cancel()
       } catch {}
       settle(new Error("下载卡住了，已跳过"))
-      return
-    }
+    }, 15000)
   }
-  watch()
+  scheduleWatch()
 }
 
 function makeDir(workId: number) {
@@ -424,11 +479,12 @@ export function enqueueTracks(work: Work, tracks: TrackNode[]): number {
       key: t.key,
       title: t.title,
       duration: t.duration ?? 0,
-      url: (t.url ?? t.lowUrl) as string,
+      url: assetUrl((t.url ?? t.lowUrl) as string),
       dest: ROOT + "/" + rel,
       rel,
       state: "queued",
       ratio: 0,
+      bytesGot: 0,
       work,
       cancel: () => {},
     })
@@ -448,6 +504,7 @@ export function cancelTrack(workId: number, key: string) {
   if (t == null) return
   t.cancel()
   tasks = tasks.filter((x) => x !== t)
+  safeRemove(t.dest)
   const b = batches.get(workId)
   if (b != null) {
     // 取消的是“不再做”，不是“做完了”：总数减一，done 不动
@@ -462,7 +519,10 @@ export function cancelTrack(workId: number, key: string) {
 export function cancelWork(workId: number) {
   const hit = tasks.filter((x) => x.workId === workId)
   if (hit.length === 0) return
-  for (const t of hit) t.cancel()
+  for (const t of hit) {
+    t.cancel()
+    safeRemove(t.dest)
+  }
   tasks = tasks.filter((x) => x.workId !== workId)
   batches.delete(workId)
   persistQueue()
@@ -536,7 +596,10 @@ export function removeOffline(workId: number) {
 }
 
 export function removeAllOffline() {
-  for (const t of tasks) t.cancel()
+  for (const t of tasks) {
+    t.cancel()
+    safeRemove(t.dest)
+  }
   tasks = []
   batches = new Map()
   index = []
@@ -576,17 +639,19 @@ function restoreQueue() {
       upsertTrack(work, { key: r.key, title: r.title, duration: r.duration ?? 0, rel: r.rel }, done)
       continue
     }
+    makeDir(r.workId)
     tasks.push({
       id,
       workId: r.workId,
       key: r.key,
       title: r.title ?? "",
       duration: r.duration ?? 0,
-      url: r.url,
+      url: assetUrl(r.url),
       dest,
       rel: r.rel,
       state: "queued",
       ratio: 0,
+      bytesGot: 0,
       work,
       cancel: () => {},
     })
@@ -602,5 +667,13 @@ function restoreQueue() {
     setTimeout(() => pump(), 1500)
   }
 }
+
+onHostChange(() => {
+  index = index.map((w) => ({ ...w, cover: assetUrl(w.cover) }))
+  tasks = tasks.map((t) => ({ ...t, url: assetUrl(t.url), work: fixWorkHosts(t.work) }))
+  persist()
+  persistQueue()
+  emit()
+})
 
 restoreQueue()

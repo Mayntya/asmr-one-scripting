@@ -1,4 +1,6 @@
 import { Script, fetch } from "scripting"
+import { withTimeout } from "./api"
+import { isMac } from "./platform"
 
 /**
  * 启动检查更新。
@@ -102,38 +104,20 @@ function parseRelease(raw: any): Release | null {
   }
 }
 
-function getText(url: string): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    let done = false
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      reject(new Error("检查超时"))
-    }, TIMEOUT)
-    fetch(url, { headers: { Accept: "application/json" } })
-      .then((res: any) => {
-        if (!res.ok) throw new Error("HTTP " + res.status)
-        return res.text() as Promise<string>
-      })
-      .then((t: string) => {
-        if (done) return
-        done = true
-        clearTimeout(timer)
-        resolve(t)
-      })
-      .catch((e: any) => {
-        if (done) return
-        done = true
-        clearTimeout(timer)
-        reject(e)
-      })
-  })
+async function getText(url: string): Promise<string> {
+  const res = await withTimeout(
+    fetch(url, { headers: { Accept: "application/json", "Cache-Control": "no-cache" } }),
+    TIMEOUT
+  )
+  if (!res.ok) throw new Error("HTTP " + res.status)
+  return await withTimeout(res.text() as Promise<string>, TIMEOUT)
 }
 
 let latest: Release | null = null
 let checking = false
 let error: string | null = null
 let started = false
+let inflightCheck: Promise<Release | null> | null = null
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -181,31 +165,39 @@ hydrate()
  * @returns 找到的最新版本（没有更新就是 null）
  */
 export async function checkUpdate(force = false): Promise<Release | null> {
-  if (checking) return latest
+  if (inflightCheck != null) return inflightCheck
   const stamp = readStamp()
   if (!force && stamp != null && Date.now() - stamp.at < THROTTLE) {
     adopt(stamp.release)
     emit()
     return latest
   }
-  checking = true
-  error = null
-  emit()
-  for (const url of VERSION_URLS) {
-    try {
-      const rel = parseRelease(JSON.parse(await getText(url)))
-      if (rel == null) throw new Error("版本文件格式不对")
-      writeStamp(rel)
-      adopt(rel)
-      error = null
-      break
-    } catch (e: any) {
-      error = String(e?.message ?? e)
+  const job = (async () => {
+    checking = true
+    error = null
+    emit()
+    for (const url of VERSION_URLS) {
+      try {
+        const rel = parseRelease(JSON.parse(await getText(url)))
+        if (rel == null) throw new Error("版本文件格式不对")
+        writeStamp(rel)
+        adopt(rel)
+        error = null
+        break
+      } catch (e: any) {
+        error = String(e?.message ?? e)
+      }
     }
+    checking = false
+    emit()
+    return latest
+  })()
+  inflightCheck = job
+  try {
+    return await job
+  } finally {
+    inflightCheck = null
   }
-  checking = false
-  emit()
-  return latest
 }
 
 /** 只拉一次（App 启动用）。 */
@@ -232,11 +224,7 @@ export function skipVersion() {
 export async function openUpdate(): Promise<boolean> {
   const target = latest?.download ?? PKG_URL
   // Mac 上用浏览器打开发布页（scripting:// 方案不一定有处理器）
-  let mac = false
-  try {
-    mac = (Device as any)?.isMac === true
-  } catch {}
-  if (!mac) {
+  if (!isMac) {
     try {
       const scheme = Script.createImportScriptsURLScheme([target])
       const ok = await Safari.openURL(scheme)

@@ -3,8 +3,9 @@ import {
   Group,
   HStack,
   Image,
-  Navigation,
+  LazyVStack,
   NavigationLink,
+  NavigationStack,
   ProgressView,
   Rectangle,
   ScrollView,
@@ -15,18 +16,20 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { present } from "../lib/platform"
+import { isMac, present } from "../lib/platform"
 import { flattenAudio, formatDuration, getTracks } from "../lib/api"
+import type { Work } from "../lib/api"
+import { offlineNodes } from "../lib/downloads"
 import type { HistoryItem, LikedItem, LikeKind } from "../lib/store"
 import { library } from "../lib/store"
 import { player } from "../lib/player"
 import { circleTone, cvTone, tagTone, toneColors } from "../lib/palette"
-import { glass, glassCircle, rjCode, shape, usePalette } from "../lib/theme"
+import { shape, usePalette } from "../lib/theme"
 import { WorkCard } from "./WorkCard"
 import { WorkDetail } from "./WorkDetail"
 import { PlayerPage } from "./PlayerView"
 import { TagPage } from "./TagPage"
-import { ConfirmLayer, PageHeader } from "./parts"
+import { ConfirmLayer, PageHeader, ringStroke } from "./parts"
 
 function useLibraryVersion() {
   const [v, setV] = useState(0)
@@ -120,7 +123,7 @@ export function FavoritesPage({
                 foregroundStyle={on ? T.onAccent : T.sub}
                 padding={{ horizontal: 14, vertical: 7 }}
                 background={on ? T.accent : T.card}
-                border={on ? undefined : { style: T.border, width: 0.5 }}
+                overlay={on ? undefined : ringStroke("capsule", T.border, 0.75)}
                 clipShape="capsule"
                 contentShape="rect"
                 onTapGesture={() => setSeg(s.key)}
@@ -136,11 +139,11 @@ export function FavoritesPage({
           favs.length === 0 ? (
             <Empty icon="heart.slash" text="还没有收藏的作品。作品页点一下心就进来了。" />
           ) : (
-            <VStack spacing={8} frame={{ maxWidth: Infinity }}>
+            <LazyVStack spacing={8} frame={{ maxWidth: Infinity }}>
               {favs.map((w) => (
                 <WorkCard key={w.id} work={w} />
               ))}
-            </VStack>
+            </LazyVStack>
           )
         ) : (
           <LikedList
@@ -210,6 +213,15 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(0)
   const [clearAsk, setClearAsk] = useState(false)
 
+  const openDetail = (work: Work) =>
+    present({
+      element: (
+        <NavigationStack navigationTitle="" navigationBarTitleDisplayMode="inline">
+          <WorkDetail work={work} />
+        </NavigationStack>
+      ),
+    })
+
   async function resume(h: HistoryItem) {
     if (busy !== 0) return
     const cur = player.state.work
@@ -222,7 +234,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
       const nodes = await getTracks(h.work.id)
       const audio = flattenAudio(nodes)
       if (audio.length === 0) {
-        present({ element: <WorkDetail work={h.work} /> })
+        openDetail(h.work)
         return
       }
       const found = h.trackKey != null ? audio.findIndex((t) => t.key === h.trackKey) : -1
@@ -230,7 +242,16 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
       player.playList(h.work, audio, i, nodes)
       present({ element: <PlayerPage /> })
     } catch {
-      present({ element: <WorkDetail work={h.work} /> })
+      // 断网时回退离线曲目表
+      const local = offlineNodes(h.work.id)
+      if (local.length > 0) {
+        const found = h.trackKey != null ? local.findIndex((t) => t.key === h.trackKey) : -1
+        const i = found >= 0 ? found : Math.min(Math.max(h.index ?? 0, 0), local.length - 1)
+        player.playList(h.work, local, i, local)
+        present({ element: <PlayerPage /> })
+        return
+      }
+      openDetail(h.work)
     } finally {
       setBusy(0)
     }
@@ -247,8 +268,8 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
       <VStack spacing={14} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
         <PageHeader
           title="最近播放"
-          right={items.length > 0 ? "清除" : ""}
-          onRight={() => setClearAsk(true)}
+          right={items.length > 0 ? "清除" : isMac ? "" : "完成"}
+          onRight={() => (items.length > 0 ? setClearAsk(true) : onClose())}
         />
 
         {items.length === 0 ? (
@@ -290,7 +311,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
                             />
                             <Button
                               title="查看详情"
-                              action={() => present({ element: <WorkDetail work={h.work} /> })}
+                              action={() => openDetail(h.work)}
                             />
                             <Button
                               title="删除记录"
@@ -316,6 +337,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
                           <Text
                             font="footnote"
                             fontWeight="semibold"
+                            foregroundStyle={T.text}
                             lineLimit={1}
                             frame={{ maxWidth: Infinity, alignment: "leading" }}
                           >
@@ -347,11 +369,13 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
                               frame={{ width: 120, height: 3 }}
                               clipShape={shape(2)}
                             />
-                            <Rectangle
-                              fill={T.accent}
-                              frame={{ width: Math.max(3, 120 * ratio), height: 3 }}
-                              clipShape={shape(2)}
-                            />
+                            {ratio > 0 ? (
+                              <Rectangle
+                                fill={T.accent}
+                                frame={{ width: Math.max(3, 120 * ratio), height: 3 }}
+                                clipShape={shape(2)}
+                              />
+                            ) : null}
                           </ZStack>
                           <Spacer />
                           <Text font="caption2" foregroundStyle={T.faint}>

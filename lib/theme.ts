@@ -275,7 +275,7 @@ export function usePalette(): Palette {
 export const ACCENT = "#FB7299"
 
 export function shape(radius = 16) {
-  return { type: "rect" as const, cornerRadius: radius }
+  return { type: "rect" as const, cornerRadius: radius, style: "continuous" as const }
 }
 
 /** Liquid Glass。返回 Shape 传给 glassEffect —— 注意不能包成 {glass, shape}，
@@ -289,8 +289,8 @@ export function glassCircle() {
   return "circle" as any
 }
 
-/** DLsite 的 RJ 号：老作品 6 位（RJ432317），新作品补到 8 位（RJ011712782）。 */
-export function rjCode(id: number) {
+/** DLsite 的 RJ 号：老作品补到 6 位（RJ098765 / RJ432317），新作品补到 8 位（RJ01171278）。 */
+export function rjCode(id: number | string) {
   const d = String(id).replace(/\D/g, "")
-  return "RJ" + (d.length >= 7 ? d.padStart(8, "0") : d)
+  return "RJ" + (d.length >= 7 ? d.padStart(8, "0") : d.padStart(6, "0"))
 }

@@ -14,17 +14,18 @@ import {
   ZStack,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "scripting"
 import type { SortKey, Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
+import { HOME_FRESH_MS, loadHomeCache, saveHomeCache } from "../lib/homecache"
 import { glass, shape, usePalette } from "../lib/theme"
 import { isMac } from "../lib/platform"
 import {
   CIRCLE_H,
   CV_H,
   LANE_H,
-  TAG_H,
   BigTag,
   CircleTile,
   CvBubble,
@@ -35,11 +36,18 @@ import {
   seededSample,
 } from "./HomeSections"
 import type { ThemeSet } from "./HomeSections"
-import { PosterCard } from "./Poster"
 import { WorkRowBig } from "./WorkRowBig"
-import { EmptyState, SectionLabel } from "./parts"
+import { EmptyState, SectionLabel, SegmentedBar, ringStroke } from "./parts"
 import { UpdateBanner } from "./UpdateBanner"
 import { WikiShelf } from "./WikiPages"
+
+type DiscoverTab = "featured" | "browse" | "all"
+
+const DISCOVER_TABS: { key: DiscoverTab; label: string }[] = [
+  { key: "featured", label: "精选" },
+  { key: "browse", label: "分类" },
+  { key: "all", label: "全部" },
+]
 
 const PAGE_SIZE = 20
 /** 评分要扣样本：1 条 5 分不算神作，100 条 4.8 才算。 */
@@ -67,92 +75,134 @@ const ORDERS: { key: SortKey; label: string }[] = [
   { key: "rating", label: "评分" },
 ]
 
-/** 请求序号，防止慢的旧请求盖掉新结果。 */
-let searchSeq = 0
-let debounceId: any = null
-
 export function DiscoverPage({ onClose }: { onClose: () => void }) {
   const T = usePalette()
+  const [initSnap] = useState(() => loadHomeCache())
   const [input, setInput] = useState("")
   const [keyword, setKeyword] = useState("")
   const [order, setOrder] = useState<SortKey>("new")
-  const [works, setWorks] = useState<Work[]>([])
-  const [total, setTotal] = useState(0)
+  const [works, setWorks] = useState<Work[]>(() => (initSnap != null ? initSnap.pool.slice(0, PAGE_SIZE) : []))
+  const [total, setTotal] = useState(() => initSnap?.total ?? 0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  /** 每次打开换一批：主题和标签都按这个种子挑。 */
-  const [seed] = useState(() => Math.floor(Math.random() * 1000000))
-  const [pool, setPool] = useState<Work[]>([])
-  const [best, setBest] = useState<Work[]>([])
-  const [themes, setThemes] = useState<ThemeSet[]>([])
+  const searchSeqRef = useRef(0)
+  const homeSeqRef = useRef(0)
+  const debounceRef = useRef<any>(null)
+  const orderRef = useRef<SortKey>("new")
+  const keywordRef = useRef("")
+  const mountedRef = useRef(true)
+  orderRef.current = order
+  keywordRef.current = keyword
+
+  /** 每次打开换一批：分类页标签支持手动重洗。 */
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
+  const [channel, setChannel] = useState<DiscoverTab>("featured")
+  const [pickMode, setPickMode] = useState<"weekly" | "best">("weekly")
+  const [pool, setPool] = useState<Work[]>(() => initSnap?.pool ?? [])
+  const [best, setBest] = useState<Work[]>(() => initSnap?.best ?? [])
+  const [themes, setThemes] = useState<ThemeSet[]>(() => initSnap?.themes ?? [])
   const [homeFail, setHomeFail] = useState(false)
 
-  const load = async (kw: string, o: SortKey, p: number) => {
-    const mine = ++searchSeq
+  const load = async (kw: string, o: SortKey, p: number, fresh = false) => {
+    const mine = ++searchSeqRef.current
     setLoading(true)
     setError(null)
     try {
-      const res = await searchWorks(kw, p, o, PAGE_SIZE)
-      if (mine !== searchSeq) return
-      setWorks((prev) => (p === 1 ? res.works : [...prev, ...res.works]))
+      const res = await searchWorks(kw, p, o, PAGE_SIZE, fresh ? { fresh: true } : undefined)
+      if (!mountedRef.current || mine !== searchSeqRef.current) return
+      setWorks((prev) => {
+        if (p === 1) return res.works
+        const seen = new Set(prev.map((w) => w.id))
+        return [...prev, ...res.works.filter((w) => !seen.has(w.id))]
+      })
       setTotal(res.total)
       setPage(p)
     } catch (e: any) {
-      if (mine !== searchSeq) return
+      if (!mountedRef.current || mine !== searchSeqRef.current) return
       setError(String(e?.message ?? e))
     } finally {
-      if (mine === searchSeq) setLoading(false)
+      if (mountedRef.current && mine === searchSeqRef.current) setLoading(false)
     }
   }
 
-  const loadHome = async () => {
-    // Mac 大屏一排摆得好几张卡，3 个主题看着太空，多拿两组
-    const themeP = pickThemes(isMac ? 5 : 3)
+  const loadHome = async (seedList = false, fresh = false) => {
+    const mine = ++homeSeqRef.current
     setHomeFail(false)
+    if (seedList && pool.length === 0) setLoading(true)
     try {
-      // 首页的池子跟站方默认的「最新」一致：按收录日 create_date 取最新 100 部。
-      // 以前用 release（发售日）排，新上架的作品要等发售日才排到前面，新作速递就一直卡在同一批。
+      // 先拉首屏关键的「最新」与「评分」，落地后再渐进拉取主题特集，避免冷启动争抢并发
       const [rel, rt] = await Promise.all([
-        searchWorks("", 1, "new", 100),
-        searchWorks("", 1, "rating", 30),
+        searchWorks("", 1, "new", 100, fresh ? { fresh: true } : undefined),
+        searchWorks("", 1, "rating", 30, fresh ? { fresh: true } : undefined),
       ])
+      if (!mountedRef.current || mine !== homeSeqRef.current) return
+      const nextBest = topRated(rt.works)
       setPool(rel.works)
-      setBest(topRated(rt.works))
-      const picked = await themeP
+      setBest(nextBest)
+      if (seedList && keywordRef.current.length === 0 && orderRef.current === "new" && searchSeqRef.current === 0) {
+        setWorks(rel.works.slice(0, PAGE_SIZE))
+        setTotal(rel.total)
+        setPage(1)
+        setLoading(false)
+      }
+      const picked = await pickThemes(
+        isMac ? 5 : 3,
+        (partial) => {
+          if (!mountedRef.current || mine !== homeSeqRef.current) return
+          if (partial.length > 0) setThemes(partial)
+        },
+        fresh ? { fresh: true } : undefined
+      )
+      if (!mountedRef.current || mine !== homeSeqRef.current) return
+      const finalThemes = picked.length > 0 ? picked : themes
       if (picked.length > 0) setThemes(picked)
+      saveHomeCache({
+        total: rel.total,
+        pool: rel.works,
+        best: nextBest,
+        themes: finalThemes,
+      })
     } catch {
+      if (!mountedRef.current || mine !== homeSeqRef.current) return
       setHomeFail(true)
+      if (seedList && pool.length === 0 && keywordRef.current.length === 0 && searchSeqRef.current === 0) {
+        load("", orderRef.current, 1, fresh)
+      }
     }
   }
 
   useEffect(() => {
-    loadHome()
-    load("", "new", 1)
+    mountedRef.current = true
+    const snapFresh = initSnap != null && Date.now() - initSnap.savedAt < HOME_FRESH_MS
+    if (!snapFresh) {
+      loadHome(true, false)
+    }
     return () => {
-      if (debounceId != null) {
-        clearTimeout(debounceId)
-        debounceId = null
+      mountedRef.current = false
+      if (debounceRef.current != null) {
+        clearTimeout(debounceRef.current)
+        debounceRef.current = null
       }
     }
   }, [])
 
-  const submit = (kw: string) => {
-    if (debounceId != null) {
-      clearTimeout(debounceId)
-      debounceId = null
+  const submit = (kw: string, o = orderRef.current) => {
+    if (debounceRef.current != null) {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = null
     }
     setKeyword(kw)
-    load(kw, order, 1)
+    load(kw, o, 1)
   }
 
   const onType = (v: string) => {
     setInput(v)
-    if (debounceId != null) clearTimeout(debounceId)
-    debounceId = setTimeout(() => {
-      debounceId = null
-      submit(v.trim())
+    if (debounceRef.current != null) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null
+      submit(v.trim(), orderRef.current)
     }, 420)
   }
 
@@ -166,18 +216,10 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
     [pool]
   )
   const cvs = useMemo(() => rankNames(pool, "vas", 14), [pool])
-  const circles = useMemo(() => rankNames(pool, "circle", 10), [pool])
-  const tags = useMemo(() => seededSample(rankNames(pool, "tags", 40), 16, seed), [pool, seed])
-  const shelves = useMemo(
-    () =>
-      [
-        { title: "最新上架", works: fresh.slice(0, 12) },
-        { title: "评分最高", works: best },
-      ].filter((s) => s.works.length > 0),
-    [fresh, best]
-  )
-
+  const circles = useMemo(() => rankNames(pool, "circle", 12), [pool])
+  const tags = useMemo(() => seededSample(rankNames(pool, "tags", 40), 18, seed), [pool, seed])
   const weekly = useMemo(() => newBest(fresh, best), [fresh, best])
+  const pickList = pickMode === "weekly" ? weekly : best
 
   const row = (title: string, right: string | undefined, h: number, children: any) => (
     <VStack spacing={10} frame={{ maxWidth: Infinity }}>
@@ -185,6 +227,94 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
       <ScrollView axes="horizontal" frame={{ height: h }}>
         <HStack spacing={12}>{children}</HStack>
       </ScrollView>
+    </VStack>
+  )
+
+  const renderWorksFeed = () => (
+    <VStack spacing={12} frame={{ maxWidth: Infinity }}>
+      <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
+        {ORDERS.map((o) => (
+          <Text
+            key={o.key}
+            font="subheadline"
+            fontWeight="semibold"
+            foregroundStyle={order === o.key ? T.onAccent : T.sub}
+            padding={{ horizontal: 14, vertical: 7 }}
+            background={order === o.key ? T.accent : T.card}
+            overlay={order === o.key ? undefined : ringStroke("capsule", T.border, 0.75)}
+            clipShape="capsule"
+            contentShape="rect"
+            onTapGesture={() => {
+              if (debounceRef.current != null) {
+                clearTimeout(debounceRef.current)
+                debounceRef.current = null
+              }
+              if (o.key === order) return
+              setOrder(o.key)
+              load(keyword, o.key, 1)
+            }}
+          >
+            {o.label}
+          </Text>
+        ))}
+        <Spacer />
+        <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
+          {keyword.length > 0 ? `“${keyword}” · ${total}` : `${total.toLocaleString()} 部`}
+        </Text>
+      </HStack>
+
+      <VStack spacing={8} frame={{ maxWidth: Infinity }}>
+        {isMac ? (
+          <LazyVGrid columns={[{ size: { type: "adaptive", min: 360 }, spacing: 8 }]} spacing={8}>
+            {works.map((w) => (
+              <WorkRowBig key={w.id} work={w} />
+            ))}
+          </LazyVGrid>
+        ) : (
+          works.map((w) => <WorkRowBig key={w.id} work={w} />)
+        )}
+      </VStack>
+
+      {!loading && works.length === 0 && error == null ? (
+        <EmptyState
+          icon="magnifyingglass"
+          text={keyword.length > 0 ? `没搜到“${keyword}”，换个词或去掉符号试试。` : "暂时没拉到作品，下拉再试一次。"}
+        />
+      ) : null}
+
+      {loading ? (
+        <HStack spacing={8} alignment="center" padding={{ vertical: 10 }}>
+          <ProgressView />
+          <Text font="caption" foregroundStyle={T.sub}>
+            加载中…
+          </Text>
+        </HStack>
+      ) : null}
+
+      {error != null ? (
+        <VStack spacing={8}>
+          <Text font="footnote" foregroundStyle={T.accentText} multilineTextAlignment="center">
+            {error}
+          </Text>
+          <Button title="重试" action={() => load(keyword, order, 1)} />
+        </VStack>
+      ) : null}
+
+      {!loading && works.length > 0 && works.length < total ? (
+        <Text
+          font="footnote"
+          fontWeight="semibold"
+          foregroundStyle={T.onAccent}
+          padding={{ vertical: 12 }}
+          frame={{ maxWidth: Infinity }}
+          background={T.accent}
+          clipShape={shape(16)}
+          contentShape="rect"
+          onTapGesture={() => load(keyword, order, page + 1)}
+        >
+          加载更多
+        </Text>
+      ) : null}
     </VStack>
   )
 
@@ -196,22 +326,29 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         return (
     <ZStack frame={{ width: pageW, height: pageH }} background={T.bg}>
       <Rectangle fill={T.bg} ignoresSafeArea />
-      <ScrollView navigationBarVisibility="hidden">
+      <ScrollView
+        navigationBarVisibility="hidden"
+        refreshable={async () => {
+          await Promise.all([loadHome(false, true), load(keywordRef.current, orderRef.current, 1, true)])
+        }}
+      >
         <VStack spacing={16} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
         <HStack frame={{ maxWidth: Infinity, minHeight: 46 }} alignment="center">
           <Text font="largeTitle" fontWeight="bold" foregroundStyle={T.text}>
             浏览
           </Text>
           <Spacer />
-          <Text
-            font="body"
-            fontWeight="semibold"
-            foregroundStyle={T.accentText}
-            contentShape="rect"
-            onTapGesture={() => onClose()}
-          >
-            完成
-          </Text>
+          {!isMac ? (
+            <Text
+              font="body"
+              fontWeight="semibold"
+              foregroundStyle={T.accentText}
+              contentShape="rect"
+              onTapGesture={() => onClose()}
+            >
+              完成
+            </Text>
+          ) : null}
         </HStack>
 
         <UpdateBanner />
@@ -221,12 +358,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
           padding={{ horizontal: 12, vertical: 10 }}
           glassEffect={glass(16)}
           background={T.card}
-          border={{ style: T.border, width: 0.6 }}
+          overlay={ringStroke(16, T.border, 0.75)}
           clipShape={shape(16)}
           frame={{ maxWidth: Infinity }}
         >
           <Image systemName="magnifyingglass" font="subheadline" foregroundStyle={T.sub} />
-          <ZStack frame={{ maxWidth: Infinity, height: 22 }} alignment="leading">
+          <ZStack frame={{ maxWidth: Infinity, minHeight: isMac ? 28 : 22 }} alignment="leading">
             {input.length === 0 ? (
               <Text font="subheadline" foregroundStyle={T.sub} lineLimit={1}>
                 标题 / 社团 / 声优，或 $tag:耳かき$
@@ -255,143 +392,176 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
           ) : null}
         </HStack>
 
-        {keyword.length === 0 ? (
-          <VStack spacing={24} frame={{ maxWidth: Infinity }}>
-            {hot.length > 0 ? row("近期热门", "近期里按下载量", LANE_H, hot.map((w) => <LaneCard key={w.id} work={w} />)) : null}
+        {keyword.length > 0 ? (
+          renderWorksFeed()
+        ) : (
+          <VStack spacing={20} frame={{ maxWidth: Infinity }}>
+            <SegmentedBar items={DISCOVER_TABS} value={channel} onChange={(k) => setChannel(k as DiscoverTab)} />
 
-            {themes.length > 0 ? <ThemeRail sets={themes} maxWidth={pageW - 32} /> : null}
+            {homeFail && channel !== "all" ? (
+              <HStack
+                spacing={8}
+                padding={{ horizontal: 12, vertical: 10 }}
+                frame={{ maxWidth: Infinity }}
+                background={T.card}
+                overlay={ringStroke(14, T.border, 0.75)}
+                clipShape={shape(14)}
+                contentShape="rect"
+                onTapGesture={() => loadHome(false)}
+              >
+                <Image systemName="arrow.clockwise" font="caption" foregroundStyle={T.accentText} />
+                <Text font="caption" foregroundStyle={T.sub} lineLimit={1}>
+                  首页推荐没拉到，点这里重试
+                </Text>
+                <Spacer />
+              </HStack>
+            ) : null}
 
-            <WikiShelf />
+            {channel === "featured" ? (
+              <VStack spacing={24} frame={{ maxWidth: Infinity }}>
+                {themes.length > 0 ? <ThemeRail sets={themes} maxWidth={pageW - 32} /> : null}
 
-            {weekly.length > 0 ? row("新作速递", "新上架里评分最高", LANE_H, weekly.map((w) => <LaneCard key={w.id} work={w} />)) : null}
+                {hot.length > 0
+                  ? row("近期热门", "近期按下载量", LANE_H, hot.map((w) => <LaneCard key={w.id} work={w} />))
+                  : null}
 
-            {cvs.length > 0
-              ? row("热门 CV", "点进去看全部", CV_H, cvs.map((c) => <CvBubble key={c.name} name={c.name} count={c.count} />))
-              : null}
+                <WikiShelf />
 
-            {circles.length > 0
-              ? row("社团", undefined, CIRCLE_H, circles.map((c) => <CircleTile key={c.name} name={c.name} count={c.count} />))
-              : null}
-
-            {tags.length > 0
-              ? row("分类浏览", "随手点一个", TAG_H, tags.map((t) => <BigTag key={t.name} name={t.name} />))
-              : null}
-
-            <VStack spacing={22} frame={{ maxWidth: Infinity }}>
-              {shelves.map((sec) => (
-                <VStack key={sec.title} spacing={12} frame={{ maxWidth: Infinity }}>
-                  <SectionLabel text={sec.title} />
-                  <ScrollView axes="horizontal" frame={{ height: 212 }}>
-                    <HStack spacing={12}>
-                      {sec.works.map((w) => (
-                        <PosterCard key={w.id} work={w} />
-                      ))}
+                {weekly.length > 0 || best.length > 0 ? (
+                  <VStack spacing={10} frame={{ maxWidth: Infinity }}>
+                    <HStack frame={{ maxWidth: Infinity }} padding={{ top: 4 }} alignment="center" spacing={8}>
+                      <Text font="title3" fontWeight="bold" foregroundStyle={T.text}>
+                        佳作精选
+                      </Text>
+                      <Spacer />
+                      <HStack
+                        spacing={2}
+                        padding={2}
+                        background={T.card}
+                        overlay={ringStroke("capsule", T.border, 0.75)}
+                        clipShape="capsule"
+                      >
+                        {([
+                          { key: "weekly" as const, label: "新作速递" },
+                          { key: "best" as const, label: "高分口碑" },
+                        ]).map((m) => {
+                          const on = pickMode === m.key
+                          return (
+                            <Text
+                              key={m.key}
+                              font="caption2"
+                              fontWeight="semibold"
+                              foregroundStyle={on ? T.onAccent : T.sub}
+                              padding={{ horizontal: 10, vertical: 5 }}
+                              background={on ? T.accent : undefined}
+                              clipShape="capsule"
+                              contentShape="rect"
+                              onTapGesture={() => setPickMode(m.key)}
+                            >
+                              {m.label}
+                            </Text>
+                          )
+                        })}
+                      </HStack>
                     </HStack>
-                  </ScrollView>
-                </VStack>
-              ))}
-            </VStack>
+                    {pickList.length > 0 ? (
+                      <ScrollView axes="horizontal" frame={{ height: LANE_H }}>
+                        <HStack spacing={12}>
+                          {pickList.map((w) => (
+                            <LaneCard key={w.id} work={w} />
+                          ))}
+                        </HStack>
+                      </ScrollView>
+                    ) : null}
+                  </VStack>
+                ) : null}
+
+                <HStack
+                  spacing={12}
+                  padding={{ horizontal: 16, vertical: 14 }}
+                  frame={{ maxWidth: Infinity }}
+                  background={T.card}
+                  overlay={ringStroke(16, T.border, 0.75)}
+                  clipShape={shape(16)}
+                  alignment="center"
+                  contentShape="rect"
+                  onTapGesture={() => setChannel("all")}
+                >
+                  <ZStack frame={{ width: 38, height: 38 }} background={T.accentSoft} clipShape={shape(10)}>
+                    <Image systemName="square.grid.2x2.fill" font="subheadline" foregroundStyle={T.accent} />
+                  </ZStack>
+                  <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity }}>
+                    <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text}>
+                      全部作品
+                    </Text>
+                    <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
+                      {total > 0 ? `共 ${total.toLocaleString()} 部 · 按最新、热门或评分浏览` : "按最新、热门或评分浏览完整曲库"}
+                    </Text>
+                  </VStack>
+                  <HStack spacing={3} alignment="center">
+                    <Text font="caption" fontWeight="semibold" foregroundStyle={T.accentText}>
+                      进入全部
+                    </Text>
+                    <Image systemName="chevron.right" font="caption2" fontWeight="semibold" foregroundStyle={T.accentText} />
+                  </HStack>
+                </HStack>
+              </VStack>
+            ) : null}
+
+            {channel === "browse" ? (
+              <VStack spacing={24} frame={{ maxWidth: Infinity }}>
+                {cvs.length > 0
+                  ? row("热门 CV", "点进去看全部", CV_H, cvs.map((c) => <CvBubble key={c.name} name={c.name} count={c.count} />))
+                  : null}
+
+                {tags.length > 0 ? (
+                  <VStack spacing={10} frame={{ maxWidth: Infinity }}>
+                    <HStack frame={{ maxWidth: Infinity }} padding={{ top: 4 }} alignment="center">
+                      <Text font="title3" fontWeight="bold" foregroundStyle={T.text}>
+                        精选标签
+                      </Text>
+                      <Spacer />
+                      <HStack
+                        spacing={4}
+                        padding={{ horizontal: 10, vertical: 5 }}
+                        background={T.card}
+                        overlay={ringStroke("capsule", T.border, 0.75)}
+                        clipShape="capsule"
+                        contentShape="rect"
+                        onTapGesture={() => setSeed((s) => s + 137)}
+                      >
+                        <Image systemName="arrow.clockwise" font="caption2" foregroundStyle={T.accentText} />
+                        <Text font="caption2" fontWeight="semibold" foregroundStyle={T.accentText}>
+                          换一批
+                        </Text>
+                      </HStack>
+                    </HStack>
+                    <LazyVGrid columns={[{ size: { type: "adaptive", min: isMac ? 118 : 94 }, spacing: 8 }]} spacing={8}>
+                      {tags.map((t) => (
+                        <BigTag key={t.name} name={t.name} />
+                      ))}
+                    </LazyVGrid>
+                  </VStack>
+                ) : null}
+
+                {circles.length > 0 ? (
+                  <VStack spacing={10} frame={{ maxWidth: Infinity }}>
+                    <SectionLabel text="热门社团" right="按近期作品数" />
+                    <LazyVGrid columns={[{ size: { type: "adaptive", min: isMac ? 200 : 156 }, spacing: 10 }]} spacing={10}>
+                      {circles.map((c) => (
+                        <CircleTile key={c.name} name={c.name} count={c.count} />
+                      ))}
+                    </LazyVGrid>
+                  </VStack>
+                ) : null}
+
+                <WikiShelf />
+              </VStack>
+            ) : null}
+
+            {channel === "all" ? renderWorksFeed() : null}
           </VStack>
-        ) : null}
-
-        {homeFail ? (
-          <HStack
-            spacing={8}
-            padding={{ horizontal: 12, vertical: 9 }}
-            frame={{ maxWidth: Infinity }}
-            background={T.card}
-            clipShape={shape(12)}
-            contentShape="rect"
-            onTapGesture={() => loadHome()}
-          >
-            <Image systemName="arrow.clockwise" font="caption" foregroundStyle={T.sub} />
-            <Text font="caption" foregroundStyle={T.sub} lineLimit={1}>
-              首页推荐没拉到，点这里重试
-            </Text>
-            <Spacer />
-          </HStack>
-        ) : null}
-
-        <HStack spacing={8} frame={{ maxWidth: Infinity }}>
-          {ORDERS.map((o) => (
-            <Text
-              key={o.key}
-              font="subheadline"
-              fontWeight="semibold"
-              foregroundStyle={order === o.key ? T.onAccent : T.sub}
-              padding={{ horizontal: 14, vertical: 7 }}
-              background={order === o.key ? T.accent : T.card}
-              border={order === o.key ? undefined : { style: T.border, width: 0.5 }}
-              clipShape="capsule"
-              contentShape="rect"
-              onTapGesture={() => {
-                if (o.key === order) return
-                setOrder(o.key)
-                load(keyword, o.key, 1)
-              }}
-            >
-              {o.label}
-            </Text>
-          ))}
-          <Spacer />
-          <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
-            {keyword.length > 0 ? `“${keyword}” · ${total}` : `${total.toLocaleString()} 部`}
-          </Text>
-        </HStack>
-
-        <VStack spacing={8} frame={{ maxWidth: Infinity }}>
-          {isMac ? (
-            // 宽屏：自适应列数，iPhone 上不会走到这里
-            <LazyVGrid columns={[{ size: { type: "adaptive", min: 360 }, spacing: 8 }]} spacing={8}>
-              {works.map((w) => (
-                <WorkRowBig key={w.id} work={w} />
-              ))}
-            </LazyVGrid>
-          ) : (
-            works.map((w) => <WorkRowBig key={w.id} work={w} />)
-          )}
-        </VStack>
-
-        {!loading && works.length === 0 && error == null ? (
-          <EmptyState
-            icon="magnifyingglass"
-            text={keyword.length > 0 ? `没搜到“${keyword}”，换个词或去掉符号试试。` : "暂时没拉到作品，下拉再试一次。"}
-          />
-        ) : null}
-
-        {loading ? (
-          <HStack spacing={8} alignment="center" padding={{ vertical: 10 }}>
-            <ProgressView />
-            <Text font="caption" foregroundStyle={T.sub}>
-              加载中…
-            </Text>
-          </HStack>
-        ) : null}
-
-        {error != null ? (
-          <VStack spacing={8}>
-            <Text font="footnote" foregroundStyle={T.accentText} multilineTextAlignment="center">
-              {error}
-            </Text>
-            <Button title="重试" action={() => load(keyword, order, 1)} />
-          </VStack>
-        ) : null}
-
-        {!loading && works.length > 0 && works.length < total ? (
-          <Text
-            font="footnote"
-            fontWeight="semibold"
-            foregroundStyle={T.onAccent}
-            padding={{ vertical: 12 }}
-            frame={{ maxWidth: Infinity }}
-            background={T.accent}
-            clipShape={shape(16)}
-            contentShape="rect"
-            onTapGesture={() => load(keyword, order, page + 1)}
-          >
-            加载更多
-          </Text>
-        ) : null}
+        )}
         </VStack>
       </ScrollView>
     </ZStack>

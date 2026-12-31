@@ -4,6 +4,7 @@ import {
   GeometryReader,
   HStack,
   Image,
+  LazyVStack,
   Navigation,
   NavigationStack,
   Rectangle,
@@ -19,13 +20,15 @@ import { present, isMac } from "../lib/platform"
 import type { PlayerState } from "../lib/player"
 import { player } from "../lib/player"
 import { cueIndexAt } from "../lib/lrc"
+import type { LrcCue } from "../lib/lrc"
 import { formatDuration } from "../lib/api"
 import { library } from "../lib/store"
-import { glass, glassCircle, shape, usePalette } from "../lib/theme"
+import { glass, shape, usePalette } from "../lib/theme"
 import type { Mesh } from "../lib/artwork"
 import { loadMesh, meshFor } from "../lib/artwork"
 import { MeshBackdrop } from "./MeshBackdrop"
 import { WorkDetail } from "./WorkDetail"
+import { ringStroke } from "./parts"
 
 /** 播放页压在 mesh 背景上：深色给白字，浅色反过来给深字，玻璃块用半透明瓷白，别做成抠出来的白纸片。 */
 const ON_DARK = {
@@ -62,13 +65,6 @@ function useOn() {
 
 type ToolKind = "rate" | "sleep" | "repeat" | "quality"
 
-const REPEAT_LABEL: Record<string, string> = {
-  all: "列表循环",
-  one: "单曲循环",
-  none: "播完即停",
-  shuffle: "随机播放",
-}
-
 function fmtRate(r: number): string {
   return `${r}×`
 }
@@ -81,7 +77,7 @@ function ToolChip({ text, on, onTap }: { text: string; on: boolean; onTap: () =>
       spacing={0}
       padding={{ horizontal: 11, vertical: 8 }}
       background={on ? ON.glassHi : ON.glass}
-      border={{ style: ON.border, width: 0.6 }}
+      overlay={ringStroke(13, ON.border, 0.75)}
       clipShape={shape(13)}
       contentShape="rect"
       onTapGesture={onTap}
@@ -126,7 +122,7 @@ function OptionLayer({
           frame={{ maxWidth: Infinity }}
           glassEffect={glass(26)}
           background={ON.glassHi}
-          border={{ style: ON.border, width: 0.6 }}
+          overlay={ringStroke(26, ON.border, 0.75)}
           clipShape={shape(26)}
         >
           <Text font="headline" fontWeight="semibold" foregroundStyle={ON.text} multilineTextAlignment="leading">
@@ -143,7 +139,7 @@ function OptionLayer({
           frame={{ maxWidth: Infinity }}
           glassEffect={glass(26)}
           background={ON.glassHi}
-          border={{ style: ON.border, width: 0.6 }}
+          overlay={ringStroke(26, ON.border, 0.75)}
           clipShape={shape(26)}
         >
           {options.map((o) => {
@@ -195,13 +191,76 @@ export function usePlayerState(active = true): PlayerState {
   return state
 }
 
+interface PlayerTimeSnapshot {
+  time: number
+  duration: number
+  sleepEndsAt: number | null
+  sleepEndOfTrack: boolean
+}
+
+function readTimeSnapshot(): PlayerTimeSnapshot {
+  const s = player.state
+  return {
+    time: s.time,
+    duration: s.duration > 0 ? s.duration : s.tracks[s.index]?.duration ?? 0,
+    sleepEndsAt: s.sleepEndsAt,
+    sleepEndOfTrack: s.sleepEndOfTrack,
+  }
+}
+
+/** 局部订阅高频播放时间与睡眠倒计时，避免每秒重绘整个播放页和渐变背景。 */
+function usePlayerTime(active = true): PlayerTimeSnapshot {
+  const [snap, setSnap] = useState<PlayerTimeSnapshot>(readTimeSnapshot)
+  useEffect(() => {
+    if (!active) return
+    setSnap(readTimeSnapshot())
+    return player.subscribeTime(() => setSnap(readTimeSnapshot()))
+  }, [active])
+  return snap
+}
+
+function MiniPlayerMeta({ active }: { active: boolean }) {
+  const T = usePalette()
+  const { time, duration } = usePlayerTime(active)
+  return (
+    <Text
+      font="caption2"
+      foregroundStyle={T.sub}
+      lineLimit={1}
+      frame={{ maxWidth: Infinity, alignment: "leading" }}
+    >
+      {`${formatDuration(time)} / ${formatDuration(duration)}`}
+    </Text>
+  )
+}
+
+function MiniPlayerBar({ active }: { active: boolean }) {
+  const T = usePalette()
+  const { time, duration } = usePlayerTime(active)
+  const pct = duration > 0 ? Math.min(1, time / duration) : 0
+  return (
+    <VStack spacing={0} frame={{ maxWidth: Infinity, height: 2 }}>
+      <GeometryReader>
+        {(proxy) => {
+          const barW = Math.max(40, proxy.size.width)
+          return (
+            <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
+              <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
+              <Spacer />
+            </HStack>
+          )
+        }}
+      </GeometryReader>
+    </VStack>
+  )
+}
+
 export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
   const T = usePalette()
   const state = usePlayerState(active)
   const work = state.work
   if (!active || work == null) return <VStack />
   const track = state.tracks[state.index]
-  const pct = state.duration > 0 ? Math.min(1, state.time / state.duration) : 0
 
   return (
     <VStack padding={{ horizontal: 12, bottom: 8 }} frame={{ maxWidth: Infinity }}>
@@ -209,7 +268,7 @@ export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
         spacing={0}
         glassEffect={glass(20)}
         background={T.rowBgHi}
-        border={{ style: T.border, width: 0.6 }}
+        overlay={ringStroke(20, T.border, 0.75)}
         clipShape={shape(20)}
         shadow={{ color: "rgba(0,0,0,0.28)", radius: 16, y: 6 }}
         frame={{ maxWidth: Infinity }}
@@ -242,14 +301,7 @@ export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
             >
               {track?.title ?? work.title}
             </Text>
-            <Text
-              font="caption2"
-              foregroundStyle={T.sub}
-              lineLimit={1}
-              frame={{ maxWidth: Infinity, alignment: "leading" }}
-            >
-              {`${formatDuration(state.time)} / ${formatDuration(state.duration)}`}
-            </Text>
+            <MiniPlayerMeta active={active} />
           </VStack>
           <Image
             systemName="backward.fill"
@@ -283,32 +335,22 @@ export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
         </HStack>
         {/* GeometryReader 本身是贪心的：直接放进 VStack 会把整条迷你播放器撑满全屏（iPhone 上盖住首页）。
             必须像 StatsPage.RatioBar 那样先给一个固定高度的 VStack，再让 GeometryReader 填在里面。 */}
-        <VStack spacing={0} frame={{ maxWidth: Infinity, height: 2 }}>
-          <GeometryReader>
-            {(proxy) => {
-              const barW = Math.max(40, proxy.size.width)
-              return (
-                <HStack spacing={0} frame={{ width: barW, height: 2 }} background={T.border}>
-                  <Rectangle fill={T.accent} frame={{ width: Math.max(2, barW * pct), height: 2 }} />
-                  <Spacer />
-                </HStack>
-              )
-            }}
-          </GeometryReader>
-        </VStack>
+        <MiniPlayerBar active={active} />
       </VStack>
     </VStack>
   )
 }
 
-/** 无拇指的细滑杆：按下时轨道变粗，松手落回。 */
+/** 无拇指的细滑杆：按下时轨道变粗，松手落回，拖拽中实时回调时间。 */
 function Scrubber({
   time,
   duration,
+  onDragTime,
   onSeek,
 }: {
   time: number
   duration: number
+  onDragTime?: (t: number | null) => void
   onSeek: (t: number) => void
 }) {
   const ON = useOn()
@@ -330,10 +372,16 @@ function Scrubber({
               frame={{ width: barW, height: 24 }}
               contentShape="rect"
               gesture={DragGesture({ minDistance: 0 })
-                .onChanged((d) => setDragging(clamp(d.location.x)))
+                .onChanged((d) => {
+                  const p = clamp(d.location.x)
+                  setDragging(p)
+                  onDragTime?.(p * duration)
+                })
                 .onEnded((d) => {
-                  onSeek(clamp(d.location.x) * duration)
+                  const p = clamp(d.location.x)
+                  onSeek(p * duration)
                   setDragging(null)
+                  onDragTime?.(null)
                 })}
             >
               <HStack
@@ -354,6 +402,92 @@ function Scrubber({
   )
 }
 
+function PlayerScrubberBlock() {
+  const ON = useOn()
+  const { time, duration } = usePlayerTime()
+  const [dragTime, setDragTime] = useState<number | null>(null)
+  const shownTime = dragTime != null ? dragTime : time
+  return (
+    <VStack spacing={2} frame={{ maxWidth: Infinity }}>
+      <Scrubber
+        time={shownTime}
+        duration={duration}
+        onDragTime={setDragTime}
+        onSeek={(t) => player.seek(t)}
+      />
+      <HStack frame={{ maxWidth: Infinity }}>
+        <Text font="caption2" foregroundStyle={ON.sub}>
+          {formatDuration(shownTime)}
+        </Text>
+        <Spacer />
+        <Text font="caption2" foregroundStyle={ON.sub}>
+          {`-${formatDuration(Math.max(0, duration - shownTime))}`}
+        </Text>
+      </HStack>
+    </VStack>
+  )
+}
+
+function SleepToolChip({ onTap }: { onTap: () => void }) {
+  const { sleepEndsAt, sleepEndOfTrack } = usePlayerTime()
+  const sleepLabel = sleepEndOfTrack
+    ? "轨尾"
+    : sleepEndsAt != null
+      ? `${Math.max(1, Math.round((sleepEndsAt - Date.now()) / 60000))}分`
+      : "关"
+  return (
+    <ToolChip
+      text={`睡眠 ${sleepLabel}`}
+      on={sleepEndsAt != null || sleepEndOfTrack}
+      onTap={onTap}
+    />
+  )
+}
+
+function SubtitlePanel({ lrc, loading }: { lrc: LrcCue[]; loading: boolean }) {
+  const ON = useOn()
+  const { time } = usePlayerTime()
+  const cueAt = cueIndexAt(lrc, time)
+  const curLine = cueAt >= 0 ? lrc[cueAt].text : ""
+  const prevLine = cueAt > 0 ? lrc[cueAt - 1].text : ""
+  const nextLine = cueAt >= 0 && cueAt + 1 < lrc.length ? lrc[cueAt + 1].text : ""
+  return (
+    <VStack
+      spacing={8}
+      padding={14}
+      glassEffect={glass(20)}
+      background={ON.glass}
+      overlay={ringStroke(20, ON.border, 0.75)}
+      clipShape={shape(20)}
+      frame={{ maxWidth: Infinity }}
+    >
+      {loading ? (
+        <Text font="caption" foregroundStyle={ON.sub} multilineTextAlignment="center">
+          字幕载入中…
+        </Text>
+      ) : (
+        <VStack spacing={6} frame={{ maxWidth: Infinity, minHeight: 58 }} padding={{ vertical: 2 }}>
+          <Text font="caption2" foregroundStyle={ON.faint} multilineTextAlignment="center" lineLimit={1}>
+            {prevLine}
+          </Text>
+          <Text
+            font="subheadline"
+            fontWeight="semibold"
+            foregroundStyle={ON.text}
+            multilineTextAlignment="center"
+            lineLimit={2}
+          >
+            {curLine}
+          </Text>
+          <Text font="caption2" foregroundStyle={ON.faint} multilineTextAlignment="center" lineLimit={1}>
+            {nextLine}
+          </Text>
+        </VStack>
+      )}
+    </VStack>
+  )
+}
+
 export function PlayerPage() {
   const T = usePalette()
   const ON = useOn()
@@ -364,7 +498,8 @@ export function PlayerPage() {
   const work = state.work
   const track = state.tracks[state.index]
 
-  const [mesh, setMesh] = useState<Mesh>(() => meshFor(work?.cover))
+  const meshUrl = work?.thumb || work?.cover
+  const [mesh, setMesh] = useState<Mesh>(() => meshFor(meshUrl))
   // 进/出播放页各推一次锁屏信息，免得系统把首次注册丢了
   useEffect(() => {
     player.refreshNowPlaying()
@@ -380,16 +515,16 @@ export function PlayerPage() {
 
   useEffect(() => {
     let alive = true
-    const cover = work?.cover
-    if (cover != null) {
-      loadMesh(cover).then((m) => {
+    setMesh(meshFor(meshUrl))
+    if (meshUrl != null) {
+      loadMesh(meshUrl).then((m) => {
         if (alive) setMesh(m)
       })
     }
     return () => {
       alive = false
     }
-  }, [work?.cover])
+  }, [meshUrl])
 
   const hasSubtitle = state.lrc.length > 0 || state.subtitleLoading
   const subtitleOpen = hasSubtitle && state.subtitleOn
@@ -409,20 +544,8 @@ export function PlayerPage() {
     )
   }
 
-  const duration = state.duration > 0 ? state.duration : track?.duration ?? 0
   const fav = tick >= 0 && library.isFavorite(work.id)
-
-  const sleepLabel = state.sleepEndOfTrack
-    ? "轨尾"
-    : state.sleepEndsAt != null
-    ? `${Math.max(1, Math.round((state.sleepEndsAt - Date.now()) / 60000))}分`
-    : "关"
   const repeatShort: Record<string, string> = { all: "列表", one: "单曲", none: "停止", shuffle: "随机" }
-
-  const cueAt = cueIndexAt(state.lrc, state.time)
-  const curLine = cueAt >= 0 ? state.lrc[cueAt].text : ""
-  const prevLine = cueAt > 0 ? state.lrc[cueAt - 1].text : ""
-  const nextLine = cueAt >= 0 && cueAt + 1 < state.lrc.length ? state.lrc[cueAt + 1].text : ""
 
   return (
     <NavigationStack
@@ -445,12 +568,12 @@ export function PlayerPage() {
             padding={{ horizontal: 16, vertical: 9 }}
             glassEffect={glass(26)}
             background={ON.glass}
-            border={{ style: ON.border, width: 0.6 }}
+            overlay={ringStroke(26, ON.border, 0.75)}
             clipShape={shape(26)}
           >
             <VStack
               spacing={0}
-              padding={{ horizontal: 26, vertical: 2 }}
+              padding={{ horizontal: 38, vertical: 2 }}
               contentShape="rect"
               onTapGesture={() =>
                 present({
@@ -502,19 +625,39 @@ export function PlayerPage() {
         >
           <HStack spacing={0} frame={{ maxWidth: Infinity }} alignment="top">
             <VStack spacing={20} padding={{ horizontal: 22, top: 12, bottom: 44 }} frame={{ maxWidth: 620 }}>
-            <Image
-              imageUrl={work.cover}
-              resizable
-              scaleToFill
-              aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
-              frame={{ maxWidth: "infinity", height: 250 }}
-              clipShape={shape(22)}
-              mask={<Rectangle fill="#FFFFFF" clipShape={shape(22)} />}
-              placeholder={
-                <Rectangle fill={ON.glass} frame={{ maxWidth: "infinity", height: 250 }} clipShape={shape(22)} />
-              }
-              shadow={{ color: "rgba(0,0,0,0.55)", radius: 34, y: 16 }}
-            />
+            {isMac ? (
+              <HStack frame={{ maxWidth: Infinity }} alignment="center">
+                <Spacer />
+                <Image
+                  imageUrl={work.cover}
+                  resizable
+                  scaleToFill
+                  aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+                  frame={{ width: 380, height: 285 }}
+                  clipShape={shape(22)}
+                  mask={<Rectangle fill="#FFFFFF" clipShape={shape(22)} />}
+                  placeholder={
+                    <Rectangle fill={ON.glass} frame={{ width: 380, height: 285 }} clipShape={shape(22)} />
+                  }
+                  shadow={{ color: "rgba(0,0,0,0.55)", radius: 34, y: 16 }}
+                />
+                <Spacer />
+              </HStack>
+            ) : (
+              <Image
+                imageUrl={work.cover}
+                resizable
+                scaleToFill
+                aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
+                frame={{ maxWidth: "infinity", height: 250 }}
+                clipShape={shape(22)}
+                mask={<Rectangle fill="#FFFFFF" clipShape={shape(22)} />}
+                placeholder={
+                  <Rectangle fill={ON.glass} frame={{ maxWidth: "infinity", height: 250 }} clipShape={shape(22)} />
+                }
+                shadow={{ color: "rgba(0,0,0,0.55)", radius: 34, y: 16 }}
+              />
+            )}
 
             <HStack spacing={12} frame={{ maxWidth: Infinity }} alignment="top">
               <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
@@ -566,18 +709,7 @@ export function PlayerPage() {
               />
             </HStack>
 
-            <VStack spacing={2} frame={{ maxWidth: Infinity }}>
-              <Scrubber time={state.time} duration={duration} onSeek={(t) => player.seek(t)} />
-              <HStack frame={{ maxWidth: Infinity }}>
-                <Text font="caption2" foregroundStyle={ON.sub}>
-                  {formatDuration(state.time)}
-                </Text>
-                <Spacer />
-                <Text font="caption2" foregroundStyle={ON.sub}>
-                  {`-${formatDuration(Math.max(0, duration - state.time))}`}
-                </Text>
-              </HStack>
-            </VStack>
+            <PlayerScrubberBlock />
 
             <HStack spacing={26} alignment="center" frame={{ maxWidth: Infinity }}>
               <Image
@@ -586,7 +718,7 @@ export function PlayerPage() {
                 foregroundStyle={ON.text}
                 frame={{ width: 46, height: 46 }}
                 contentShape="circle"
-                onTapGesture={() => player.seek(Math.max(0, state.time - 15))}
+                onTapGesture={() => player.seek(Math.max(0, player.state.time - 15))}
               />
               <Image
                 systemName="backward.fill"
@@ -623,58 +755,50 @@ export function PlayerPage() {
                 foregroundStyle={ON.text}
                 frame={{ width: 46, height: 46 }}
                 contentShape="circle"
-                onTapGesture={() => player.seek(Math.min(duration, state.time + 15))}
+                onTapGesture={() => {
+                  const d = player.state.duration > 0 ? player.state.duration : player.current?.duration ?? 0
+                  player.seek(Math.min(d, player.state.time + 15))
+                }}
               />
             </HStack>
 
             {isMac ? (
-              <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
+              // 隐藏挂载快捷键按钮，保留 空格 / ⌘←→ / ⌥⌘←→ 键盘操作但不重复画第二排可见控件
+              <HStack spacing={0} frame={{ width: 0, height: 0 }} opacity={0} clipped>
                 <Button
                   title="快退"
-                  systemImage="gobackward.15"
-                  controlSize="small"
                   keyboardShortcut={{ key: "leftArrow", modifiers: ["option", "command"] }}
-                  action={() => player.seek(Math.max(0, state.time - 15))}
+                  action={() => player.seek(Math.max(0, player.state.time - 15))}
                 />
                 <Button
                   title="上一首"
-                  systemImage="backward.fill"
-                  controlSize="small"
                   keyboardShortcut={{ key: "leftArrow", modifiers: ["command"] }}
                   action={() => player.prev()}
                 />
                 <Button
                   title={state.playing ? "暂停" : "播放"}
-                  systemImage={state.playing ? "pause.fill" : "play.fill"}
-                  controlSize="small"
                   keyboardShortcut={{ key: "space", modifiers: [] }}
                   action={() => player.toggle()}
                 />
                 <Button
                   title="下一首"
-                  systemImage="forward.fill"
-                  controlSize="small"
                   keyboardShortcut={{ key: "rightArrow", modifiers: ["command"] }}
                   action={() => player.next()}
                 />
                 <Button
                   title="快进"
-                  systemImage="goforward.15"
-                  controlSize="small"
                   keyboardShortcut={{ key: "rightArrow", modifiers: ["option", "command"] }}
-                  action={() => player.seek(Math.min(duration, state.time + 15))}
+                  action={() => {
+                    const d = player.state.duration > 0 ? player.state.duration : player.current?.duration ?? 0
+                    player.seek(Math.min(d, player.state.time + 15))
+                  }}
                 />
-                <Spacer />
               </HStack>
             ) : null}
 
             <HStack spacing={7} frame={{ maxWidth: Infinity }} alignment="center">
               <ToolChip text={`倍速 ${fmtRate(state.rate)}`} on={state.rate !== 1} onTap={() => setTool("rate")} />
-              <ToolChip
-                text={`睡眠 ${sleepLabel}`}
-                on={state.sleepEndsAt != null || state.sleepEndOfTrack}
-                onTap={() => setTool("sleep")}
-              />
+              <SleepToolChip onTap={() => setTool("sleep")} />
               <ToolChip
                 text={`循环 ${repeatShort[state.repeat] ?? "列表"}`}
                 on={state.repeat !== "all"}
@@ -688,41 +812,7 @@ export function PlayerPage() {
               <Spacer />
             </HStack>
 
-            {subtitleOpen ? (
-              <VStack
-                spacing={8}
-                padding={14}
-                glassEffect={glass(20)}
-                background={ON.glass}
-                border={{ style: ON.border, width: 0.6 }}
-                clipShape={shape(20)}
-                frame={{ maxWidth: Infinity }}
-              >
-                {state.subtitleLoading ? (
-                  <Text font="caption" foregroundStyle={ON.sub} multilineTextAlignment="center">
-                    字幕载入中…
-                  </Text>
-                ) : (
-                  <VStack spacing={6} frame={{ maxWidth: Infinity, minHeight: 58 }} padding={{ vertical: 2 }}>
-                    <Text font="caption2" foregroundStyle={ON.faint} multilineTextAlignment="center" lineLimit={1}>
-                      {prevLine}
-                    </Text>
-                    <Text
-                      font="subheadline"
-                      fontWeight="semibold"
-                      foregroundStyle={ON.text}
-                      multilineTextAlignment="center"
-                      lineLimit={2}
-                    >
-                      {curLine}
-                    </Text>
-                    <Text font="caption2" foregroundStyle={ON.faint} multilineTextAlignment="center" lineLimit={1}>
-                      {nextLine}
-                    </Text>
-                  </VStack>
-                )}
-              </VStack>
-            ) : null}
+            {subtitleOpen ? <SubtitlePanel lrc={state.lrc} loading={state.subtitleLoading} /> : null}
 
             {state.error != null ? (
               <Text font="footnote" foregroundStyle={ON.accent} multilineTextAlignment="center">
@@ -746,7 +836,7 @@ export function PlayerPage() {
                     spacing={10}
                     padding={{ horizontal: 14, vertical: 14 }}
                     background={ON.glass}
-                    border={{ style: ON.border, width: 0.6 }}
+                    overlay={ringStroke(14, ON.border, 0.75)}
                     clipShape={shape(14)}
                     frame={{ maxWidth: Infinity }}
                     contentShape="rect"
@@ -792,7 +882,7 @@ export function PlayerPage() {
         <OptionLayer
           title="睡眠定时"
           note="最后 15 秒会渐弱，不会被突然掐断。"
-          value={state.sleepEndOfTrack ? "track" : state.sleepEndsAt != null ? "on" : "off"}
+          value={state.sleepEndOfTrack ? "track" : state.sleepMinutes != null ? String(state.sleepMinutes) : "off"}
           options={[
             { id: "off", label: "关闭" },
             { id: "15", label: "15 分钟" },
@@ -847,14 +937,13 @@ export function PlayerPage() {
 
 export function QueuePage() {
   const T = usePalette()
-  const ON = useOn()
   const state = usePlayerState()
   const dismiss = Navigation.useDismiss()
 
   return (
     <NavigationStack navigationTitle="播放队列" navigationBarTitleDisplayMode="inline">
       <ScrollView background={<Rectangle fill={T.bg} ignoresSafeArea />}>
-        <VStack spacing={8} padding={{ horizontal: 14, top: 10, bottom: 40 }} frame={{ maxWidth: Infinity }}>
+        <LazyVStack spacing={8} padding={{ horizontal: 14, top: 10, bottom: 40 }} frame={{ maxWidth: Infinity }}>
           {state.tracks.length === 0 ? (
             <Text font="footnote" foregroundStyle={T.sub} multilineTextAlignment="center" padding={{ top: 24 }}>
               队列是空的
@@ -868,10 +957,7 @@ export function QueuePage() {
                 spacing={12}
                 padding={{ horizontal: 14, vertical: 12 }}
                 background={on ? T.accentSoft : T.glassBg}
-                border={{
-                  style: on ? "rgba(251,114,153,0.35)" : T.glassBg,
-                  width: 0.6,
-                }}
+                overlay={on ? ringStroke(14, T.accent, 0.9) : undefined}
                 clipShape={shape(14)}
                 frame={{ maxWidth: Infinity }}
                 contentShape="rect"
@@ -907,7 +993,7 @@ export function QueuePage() {
               </HStack>
             )
           })}
-        </VStack>
+        </LazyVStack>
       </ScrollView>
     </NavigationStack>
   )

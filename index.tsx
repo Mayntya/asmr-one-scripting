@@ -5,10 +5,10 @@ import { library } from "./lib/store"
 import { ensureUpdateCheck } from "./lib/update"
 import { usePalette, themeMode, shape } from "./lib/theme"
 import { isMac, MAC_WIN_W, MAC_WIN_H } from "./lib/platform"
-import { macTick } from "./lib/macbridge"
+import { initMacBridge, macTick } from "./lib/macbridge"
 import { initWidgetBridge, syncWidgetState, widgetTick } from "./lib/widgetbridge"
 import { markSetting } from "./lib/syncstamp"
-import { autoSyncIfDue } from "./lib/webdav"
+import { autoSyncIfDue, onSidebarSync } from "./lib/webdav"
 import type { ColorScheme } from "scripting"
 import { DiscoverPage } from "./ui/DiscoverPage"
 import { FavoritesPage, HistoryPage } from "./ui/LibraryPage"
@@ -116,6 +116,8 @@ function App() {
   useEffect(() => {
     // 配了 WebDAV 且开了自动同步的话，进来就顺手同步一次
     autoSyncIfDue()
+    if (!isMac) return
+    return onSidebarSync((next) => setCollapsed(next))
   }, [])
 
   useEffect(() => {
@@ -293,13 +295,19 @@ async function run() {
       Script.enableMinimize()
     } catch {}
   }
+  initMacBridge()
   startTicker()
   initWidgetBridge()
   refreshAccount()
-  library.syncCloud()
   player.restore()
   syncWidgetState(false)
-  ensureUpdateCheck()
+  // 错峰拉取云端收藏与更新检查，避免冷启动时抢占首页首屏并发
+  setTimeout(() => {
+    library.syncCloud()
+  }, 1200)
+  setTimeout(() => {
+    ensureUpdateCheck()
+  }, 2000)
   // 刚进脚本时宿主还没把 scene 立起来，present 太早会被静默吞掉——只留个后台图标
   await sleep(120)
   openUI("run")

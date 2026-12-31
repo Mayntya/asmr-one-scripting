@@ -1,10 +1,12 @@
-import { HStack, Image, NavigationLink, Rectangle, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
+import { HStack, Image, NavigationLink, Rectangle, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useState } from "scripting"
 import type { Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
+import { isMac } from "../lib/platform"
 import { fetchCollection, fetchCollections } from "../lib/wiki"
 import type { WikiCollection, WikiCollectionDetail, WikiPick } from "../lib/wiki"
-import { glass, shape, usePalette } from "../lib/theme"
+import { shape, usePalette } from "../lib/theme"
 import { WorkDetail } from "./WorkDetail"
+import { ringStroke } from "./parts"
 
 const rjCache = new Map<string, Work | null>()
 
@@ -28,7 +30,7 @@ async function resolve(rj: string): Promise<Work | null> {
 }
 
 function Cover({ work, T }: { work: Work | null | undefined; T: ReturnType<typeof usePalette> }) {
-  const src = work == null ? "" : work.cover || work.thumb
+  const src = work == null ? "" : work.thumb || work.samCover || work.cover
   if (src.length === 0) return <Rectangle fill={T.rowBgHi} frame={{ width: 58, height: 58 }} clipShape={shape(12)} />
   return (
     <Image
@@ -255,7 +257,72 @@ export function WikiCollectionsPage() {
   )
 }
 
-/** 发现页上的入口卡片。 */
+function EditorialCard({ item }: { item: WikiCollection }) {
+  const T = usePalette()
+  const w = isMac ? 272 : 244
+  const h = isMac ? 148 : 130
+  return (
+    <NavigationLink destination={<WikiCollectionPage slug={item.slug} />} buttonStyle="plain">
+      <ZStack
+        frame={{ width: w, height: h }}
+        clipShape={shape(18)}
+        overlay={ringStroke(18, T.border, 0.75)}
+        alignment="topLeading"
+      >
+        <Rectangle
+          fill={{
+            colors: [T.card, T.cardHi],
+            startPoint: "topLeading",
+            endPoint: "bottomTrailing",
+          }}
+          frame={{ width: w, height: h }}
+        />
+        <VStack alignment="leading" spacing={8} padding={14} frame={{ width: w, height: h, alignment: "topLeading" }}>
+          <HStack spacing={6} frame={{ maxWidth: Infinity }} alignment="center">
+            <Text
+              font="caption2"
+              fontWeight="bold"
+              foregroundStyle={T.accentText}
+              padding={{ horizontal: 8, vertical: 3 }}
+              background={T.accentSoft}
+              clipShape="capsule"
+            >
+              WIKI 专题
+            </Text>
+            <Spacer />
+            <Text font="caption2" fontWeight="semibold" foregroundStyle={T.faint}>
+              {`${item.count} 部`}
+            </Text>
+          </HStack>
+          <Text
+            font="subheadline"
+            fontWeight="bold"
+            foregroundStyle={T.text}
+            lineLimit={2}
+            multilineTextAlignment="leading"
+            frame={{ maxWidth: Infinity, alignment: "leading" }}
+          >
+            {item.title}
+          </Text>
+          <Spacer />
+          {item.blurb.length > 0 ? (
+            <Text
+              font="caption"
+              foregroundStyle={T.sub}
+              lineLimit={2}
+              multilineTextAlignment="leading"
+              frame={{ maxWidth: Infinity, alignment: "leading" }}
+            >
+              {item.blurb}
+            </Text>
+          ) : null}
+        </VStack>
+      </ZStack>
+    </NavigationLink>
+  )
+}
+
+/** 发现页上的横向编辑专题卡片栏。 */
 export function WikiShelf() {
   const T = usePalette()
   const [items, setItems] = useState<WikiCollection[]>([])
@@ -264,7 +331,7 @@ export function WikiShelf() {
     let live = true
     fetchCollections()
       .then((list) => {
-        if (live) setItems(list.slice(0, 3))
+        if (live) setItems(list.slice(0, 6))
       })
       .catch(() => {})
     return () => {
@@ -275,23 +342,28 @@ export function WikiShelf() {
   if (items.length === 0) return null
 
   return (
-    <VStack spacing={12} frame={{ maxWidth: Infinity }}>
-      <HStack spacing={6} frame={{ maxWidth: Infinity }}>
+    <VStack spacing={10} frame={{ maxWidth: Infinity }}>
+      <HStack spacing={6} frame={{ maxWidth: Infinity }} alignment="center">
         <Text font="title3" fontWeight="bold" foregroundStyle={T.text}>
-          专题
+          编辑专题
         </Text>
         <Spacer />
         <NavigationLink destination={<WikiCollectionsPage />} buttonStyle="plain">
-          <Text font="caption" fontWeight="semibold" foregroundStyle={T.accent}>
-            全部
-          </Text>
+          <HStack spacing={3} alignment="center">
+            <Text font="footnote" fontWeight="semibold" foregroundStyle={T.accentText}>
+              全部
+            </Text>
+            <Image systemName="chevron.right" font="caption2" fontWeight="semibold" foregroundStyle={T.accentText} />
+          </HStack>
         </NavigationLink>
       </HStack>
-      <VStack spacing={10} frame={{ maxWidth: Infinity }}>
-        {items.map((it) => (
-          <CollectionRow key={it.slug} item={it} />
-        ))}
-      </VStack>
+      <ScrollView axes="horizontal" frame={{ height: isMac ? 156 : 138 }}>
+        <HStack spacing={12}>
+          {items.map((it) => (
+            <EditorialCard key={it.slug} item={it} />
+          ))}
+        </HStack>
+      </ScrollView>
     </VStack>
   )
 }

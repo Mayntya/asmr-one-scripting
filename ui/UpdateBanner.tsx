@@ -1,6 +1,7 @@
 import { HStack, Image, Text, VStack, useEffect, useState } from "scripting"
 import { shape, usePalette } from "../lib/theme"
 import { checkUpdate, openUpdate, skipVersion, subscribeUpdate, updateState } from "../lib/update"
+import { ringStroke } from "./parts"
 
 /** 订阅一次，状态一变就重绘。 */
 export function useUpdate() {
@@ -28,7 +29,7 @@ export function UpdateBanner() {
       frame={{ maxWidth: Infinity }}
       alignment="center"
       background={T.card}
-      border={{ style: T.border, width: 0.6 }}
+      overlay={ringStroke(16, T.border, 0.75)}
       clipShape={shape(16)}
     >
       <Image systemName="arrow.down.circle.fill" font="title3" foregroundStyle={T.accent} />

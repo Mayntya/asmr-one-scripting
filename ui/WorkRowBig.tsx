@@ -2,9 +2,10 @@ import { HStack, Image, NavigationLink, Rectangle, Spacer, Text, VStack } from "
 import type { Work } from "../lib/api"
 import { formatDuration } from "../lib/api"
 import { tagTone } from "../lib/palette"
-import { glass, glassCircle, rjCode, shape, usePalette } from "../lib/theme"
+import { shape, usePalette } from "../lib/theme"
 import { TagLink } from "./TagChip"
 import { WorkDetail } from "./WorkDetail"
+import { ringStroke } from "./parts"
 
 /** 比 WorkCard 大一档的列表行：大封面 + 大标题。 */
 export function WorkRowBig({ work }: { work: Work }) {
@@ -13,11 +14,18 @@ export function WorkRowBig({ work }: { work: Work }) {
   const rest = work.tags.length - tags.length
 
   return (
-    <VStack alignment="leading" spacing={0} background={T.card} clipShape={shape(14)} frame={{ maxWidth: Infinity }}>
+    <VStack
+      alignment="leading"
+      spacing={0}
+      background={T.card}
+      overlay={ringStroke(16, T.border, 0.75)}
+      clipShape={shape(16)}
+      frame={{ maxWidth: Infinity }}
+    >
       <NavigationLink destination={<WorkDetail work={work} />} buttonStyle="plain">
         <HStack spacing={12} padding={10} frame={{ maxWidth: Infinity }} alignment="top">
           <Image
-            imageUrl={work.cover || work.thumb}
+            imageUrl={work.samCover || work.thumb || work.cover}
             resizable
             scaleToFill
             aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
@@ -30,6 +38,7 @@ export function WorkRowBig({ work }: { work: Work }) {
             <Text
               font="subheadline"
               fontWeight="semibold"
+              foregroundStyle={T.text}
               lineLimit={2}
               multilineTextAlignment="leading"
               frame={{ maxWidth: Infinity, alignment: "leading" }}
@@ -49,7 +58,7 @@ export function WorkRowBig({ work }: { work: Work }) {
               <Text font="caption2" fontWeight="semibold" foregroundStyle={T.accentText}>
                 {formatDuration(work.duration)}
               </Text>
-              <Text font="caption2" foregroundStyle={T.faint}>
+              <Text font="caption2" fontWeight="semibold" foregroundStyle={T.scheme === "dark" ? "#FFD166" : "#D97706"}>
                 {`★ ${work.rate.toFixed(2)}`}
               </Text>
               <Spacer />

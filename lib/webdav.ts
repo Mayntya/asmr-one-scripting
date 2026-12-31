@@ -1,4 +1,5 @@
 import { fetch } from "scripting"
+import { withTimeout } from "./api"
 import { isMac } from "./platform"
 import { library } from "./store"
 import { importTheme } from "./theme"
@@ -112,11 +113,19 @@ function saveLast(info: DavSyncInfo) {
 
 /* 配置/状态变了让页面刷新用（不依赖 React，简单订阅）。 */
 const watchers = new Set<() => void>()
+const sidebarWatchers = new Set<(collapsed: boolean) => void>()
 
 export function onDavChange(fn: () => void) {
   watchers.add(fn)
   return () => {
     watchers.delete(fn)
+  }
+}
+
+export function onSidebarSync(fn: (collapsed: boolean) => void) {
+  sidebarWatchers.add(fn)
+  return () => {
+    sidebarWatchers.delete(fn)
   }
 }
 
@@ -146,8 +155,18 @@ function base64(s: string): string {
 
 function joinUrl(base: string, path: string): string {
   const b = base.endsWith("/") ? base : base + "/"
-  return b + path.replace(/^\/+/, "")
+  const clean = path.replace(/^\/+/, "")
+  if (clean.length === 0) return b
+  const trailing = clean.endsWith("/") ? "/" : ""
+  const encoded = clean
+    .split("/")
+    .filter((p) => p.length > 0)
+    .map((p) => encodeURIComponent(p))
+    .join("/")
+  return b + encoded + trailing
 }
+
+const DAV_TIMEOUT = 25000
 
 async function davFetch(
   cfg: DavConfig,
@@ -164,7 +183,7 @@ async function davFetch(
   const insecure = /^http:\/\//i.test(url)
   const init: any = { method, headers, timeout: 25, allowInsecureRequest: insecure }
   if (opts?.body != null) init.body = opts.body
-  return await fetch(url, init)
+  return await withTimeout(fetch(url, init), DAV_TIMEOUT)
 }
 
 async function ensureDir(cfg: DavConfig, dir: string): Promise<void> {
@@ -281,6 +300,14 @@ function applyLive(changed: string[]) {
     const q = Storage.get<string>("asmr.play.quality") === "low" ? "low" : "auto"
     player.setQuality(q, false)
   }
+  if (changed.indexOf("asmr.mac.sidebar.collapsed") >= 0) {
+    const collapsed = Storage.get<boolean>("asmr.mac.sidebar.collapsed") === true
+    for (const fn of sidebarWatchers) {
+      try {
+        fn(collapsed)
+      } catch {}
+    }
+  }
 }
 
 /* ======================= 同步 ======================= */
@@ -307,11 +334,13 @@ export async function syncWebdav(): Promise<DavSyncResult> {
     })
     let remote: any = null
     if (res.status === 200) {
-      const text = await res.text()
-      try {
-        remote = text.trim().length > 0 ? JSON.parse(text) : null
-      } catch {
-        remote = null
+      const text = await withTimeout(res.text() as Promise<string>, DAV_TIMEOUT)
+      if (text.trim().length > 0) {
+        try {
+          remote = JSON.parse(text)
+        } catch {
+          throw new Error("远端同步文件损坏或返回了非 JSON 响应，已取消同步以防覆盖")
+        }
       }
     } else if (res.status === 401 || res.status === 403) {
       throw new Error("认证失败：检查一下用户名和密码")
@@ -371,14 +400,18 @@ export async function syncWebdav(): Promise<DavSyncResult> {
   }
 }
 
-/** 打开 app 或回到前台时顺手同步一次（有配置、开了自动且距上次超过 1 分钟才跑）。 */
+/** 打开 app 或回到前台时顺手同步一次（成功 1 分钟内跳过，失败退避 5 分钟）。 */
 export function autoSyncIfDue() {
   try {
     if (!davAutoEnabled()) return
     if (loadDavConfig() == null) return
     if (running) return
     const last = davLastSync()
-    if (last != null && last.ok && Date.now() - last.at < 60000) return
+    if (last != null) {
+      const age = Date.now() - last.at
+      if (last.ok && age < 60000) return
+      if (!last.ok && age < 5 * 60000) return
+    }
     syncWebdav().catch(() => {
       // 失败已经记在 last 状态里，页面能看到
     })

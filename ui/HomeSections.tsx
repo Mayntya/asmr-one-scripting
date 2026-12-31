@@ -7,11 +7,12 @@ import { markSetting } from "../lib/syncstamp"
 import { shape, usePalette } from "../lib/theme"
 import { TagPage } from "./TagPage"
 import { WorkDetail } from "./WorkDetail"
+import { ringStroke } from "./parts"
 
 /* ---------------- 横向作品卡（4:3 封面，一排横滑用） ---------------- */
 
 export const LANE_W = 208
-export const LANE_H = 228
+export const LANE_H = isMac ? 252 : 228
 
 export function LaneCard({ work, width = LANE_W }: { work: Work; width?: number }) {
   const T = usePalette()
@@ -135,9 +136,11 @@ function readRecentThemes(): string[] {
   }
 }
 
-/** 把刚用过的主题记到最后，下次先避开。 */
-function rememberTheme(title: string) {
-  const next = [title, ...readRecentThemes().filter((x) => x !== title)].slice(0, 10)
+/** 把刚用过的主题批量记到最前，下次先避开（单次写盘）。 */
+function rememberThemes(titles: string[]) {
+  if (titles.length === 0) return
+  const uniq = Array.from(new Set(titles))
+  const next = [...uniq, ...readRecentThemes().filter((x) => !uniq.includes(x))].slice(0, 10)
   try {
     Storage.set(RECENT_THEMES_KEY, next)
   } catch {}
@@ -161,27 +164,41 @@ function shuffle<T>(list: T[]): T[] {
   return a
 }
 
-export async function pickThemes(count = 3): Promise<ThemeSet[]> {
+export async function pickThemes(
+  count = 3,
+  onProgress?: (partial: ThemeSet[]) => void,
+  opts?: { fresh?: boolean }
+): Promise<ThemeSet[]> {
   const recent = readRecentThemes()
   const freshList = THEMES.filter((t) => !recent.includes(t.title))
   const pool = shuffle(freshList.length >= count * 4 ? freshList : THEMES.slice())
   const picked: ThemeSet[] = []
-  for (let i = 0; i < pool.length && picked.length < count; i += 4) {
+  // 降低批并发到 2，并逐批回调 onProgress，避免抢占首屏并发且让专题卡渐进出现
+  for (let i = 0; i < pool.length && picked.length < count; i += 2) {
     const batch = await Promise.all(
-      pool.slice(i, i + 4).map(async (t) => {
+      pool.slice(i, i + 2).map(async (t) => {
         try {
-          const r = await searchWorks(t.query, 1, "dl_count", 6)
+          const r = await searchWorks(t.query, 1, "dl_count", 6, opts)
           return r.works.length >= 6 ? { theme: t, works: r.works } : null
         } catch {
           return null
         }
       })
     )
+    let added = false
     for (const item of batch) {
-      if (item != null && picked.length < count) picked.push(item)
+      if (item != null && picked.length < count) {
+        picked.push(item)
+        added = true
+      }
+    }
+    if (added && onProgress != null) {
+      try {
+        onProgress(picked.slice())
+      } catch {}
     }
   }
-  for (const p of picked) rememberTheme(p.theme.title)
+  rememberThemes(picked.map((p) => p.theme.title))
   return picked
 }
 
@@ -196,18 +213,19 @@ export function ThemeBanner({ theme, works, width }: { theme: ThemeDef; works: W
   const cardH = Math.round((cardW * 3) / 4)
   const hero = works[0]
   const heroUrl = hero == null ? "" : hero.cover || hero.thumb
-  const [mesh, setMesh] = useState<Mesh>(() => meshFor(heroUrl))
+  const meshUrl = hero == null ? "" : hero.thumb || hero.cover
+  const [mesh, setMesh] = useState<Mesh>(() => meshFor(meshUrl))
 
   useEffect(() => {
     let alive = true
-    setMesh(meshFor(heroUrl))
-    loadMesh(heroUrl).then((m) => {
+    setMesh(meshFor(meshUrl))
+    loadMesh(meshUrl).then((m) => {
       if (alive) setMesh(m)
     })
     return () => {
       alive = false
     }
-  }, [heroUrl])
+  }, [meshUrl])
 
   return (
     <ZStack
@@ -272,7 +290,7 @@ export function ThemeBanner({ theme, works, width }: { theme: ThemeDef; works: W
                 <NavigationLink key={w.id} destination={<WorkDetail work={w} />} buttonStyle="plain">
                   <VStack alignment="leading" spacing={5} frame={{ width: cardW }}>
                     <Image
-                      imageUrl={w.cover || w.thumb}
+                      imageUrl={w.samCover || w.thumb || w.cover}
                       resizable
                       scaleToFill
                       aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
@@ -316,18 +334,19 @@ export function MacThemeTile({ set, width }: { set: ThemeSet; width: number }) {
   const { theme, works } = set
   const hero = works[0]
   const heroUrl = hero == null ? "" : hero.cover || hero.thumb
-  const [mesh, setMesh] = useState<Mesh>(() => meshFor(heroUrl))
+  const meshUrl = hero == null ? "" : hero.thumb || hero.cover
+  const [mesh, setMesh] = useState<Mesh>(() => meshFor(meshUrl))
 
   useEffect(() => {
     let alive = true
-    setMesh(meshFor(heroUrl))
-    loadMesh(heroUrl).then((m) => {
+    setMesh(meshFor(meshUrl))
+    loadMesh(meshUrl).then((m) => {
       if (alive) setMesh(m)
     })
     return () => {
       alive = false
     }
-  }, [heroUrl])
+  }, [meshUrl])
 
   // 小图按可用宽度排满：宽度够就多摆几张，不够就缩宽（高度固定）
   const inner = Math.max(120, width - 20)
@@ -394,7 +413,7 @@ export function MacThemeTile({ set, width }: { set: ThemeSet; width: number }) {
                 <NavigationLink key={w.id} destination={<WorkDetail work={w} />} buttonStyle="plain">
                   <VStack alignment="leading" spacing={4} frame={{ width: miniW }}>
                     <Image
-                      imageUrl={w.cover || w.thumb}
+                      imageUrl={w.samCover || w.thumb || w.cover}
                       resizable
                       scaleToFill
                       aspectRatio={{ value: 4 / 3, contentMode: "fill" }}
@@ -430,9 +449,9 @@ export function ThemeRail({ sets, maxWidth }: { sets: ThemeSet[]; maxWidth?: num
     const W = Math.max(300, maxWidth)
     const per = Math.max(1, Math.floor((W + RAIL_GAP) / (300 + RAIL_GAP)))
     const cols = Math.min(sets.length, per)
-    // 比满铺略窄一点，右侧露下一张的边，提示还能横着滑
+    // 比满铺略窄一点，右侧露下一张的边，提示还能横着滑（只扣一次 PEEK）
     const PEEK = sets.length > cols ? 42 : 0
-    const tileW = Math.floor((W - (cols - 1) * RAIL_GAP) / cols) - PEEK
+    const tileW = Math.floor((W - PEEK - (cols - 1) * RAIL_GAP) / cols)
     return (
       <ScrollView axes="horizontal" frame={{ width: W, height: MAC_TILE_H }}>
         <HStack spacing={RAIL_GAP} frame={{ height: MAC_TILE_H, alignment: "topLeading" }}>
@@ -444,7 +463,7 @@ export function ThemeRail({ sets, maxWidth }: { sets: ThemeSet[]; maxWidth?: num
     )
   }
 
-  const full = Math.min(Device.screen.width, 560) - 32
+  const full = maxWidth != null ? Math.min(maxWidth, 560) : Math.min(Device.screen.width, 560) - 32
   const cardW = full - 40
   const miniW = Math.floor((cardW - 20) * 0.38)
   const miniH = Math.round((miniW * 3) / 4)
@@ -464,7 +483,7 @@ export function ThemeRail({ sets, maxWidth }: { sets: ThemeSet[]; maxWidth?: num
 /* ---------------- 热门 CV ---------------- */
 
 export const CV_W = 78
-export const CV_H = 126
+export const CV_H = isMac ? 142 : 126
 
 export function CvBubble({ name, count }: { name: string; count: number }) {
   const T = usePalette()
@@ -507,10 +526,10 @@ export function CvBubble({ name, count }: { name: string; count: number }) {
 
 /* ---------------- 社团 ---------------- */
 
-export const CIRCLE_H = 94
+export const CIRCLE_H = isMac ? 112 : 94
 const CIRCLE_W = 158
 
-export function CircleTile({ name, count }: { name: string; count: number }) {
+export function CircleTile({ name, count, width }: { name: string; count: number; width?: number }) {
   const T = usePalette()
   const c = toneColors(circleTone(name), T.scheme === "dark")
   return (
@@ -519,9 +538,9 @@ export function CircleTile({ name, count }: { name: string; count: number }) {
         alignment="leading"
         spacing={4}
         padding={12}
-        frame={{ width: CIRCLE_W, height: CIRCLE_H }}
+        frame={{ ...(width != null ? { width } : { maxWidth: Infinity }), height: CIRCLE_H }}
         background={c.bg}
-        border={{ style: T.border, width: 0.6 }}
+        overlay={ringStroke(14, T.border, 0.75)}
         clipShape={shape(14)}
       >
         <HStack frame={{ maxWidth: Infinity }} alignment="center">
@@ -550,7 +569,7 @@ export function CircleTile({ name, count }: { name: string; count: number }) {
 
 /* ---------------- 分类标签 ---------------- */
 
-export const TAG_H = 38
+export const TAG_H = isMac ? 46 : 38
 
 export function BigTag({ name }: { name: string }) {
   const T = usePalette()
@@ -598,13 +617,18 @@ export function rankNames(list: Work[], field: "vas" | "tags" | "circle", n: num
     .map(([name, count]) => ({ name, count }))
 }
 
-/** 按种子洗牌，保证同一次打开里顺序稳定、下次打开换一批。 */
+/** 按种子洗牌（32 位 mulberry32，避免 JS 浮点乘法溢出），保证同一次打开内顺序稳定。 */
 export function seededSample<T>(list: T[], n: number, seed: number): T[] {
   const a = list.slice()
-  let s = (seed % 2147483646) + 1
+  let s = seed | 0
+  const nextRand = () => {
+    s = (s + 0x6d2b79f5) | 0
+    let t = Math.imul(s ^ (s >>> 15), 1 | s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
   for (let i = a.length - 1; i > 0; i--) {
-    s = (s * 1103515245 + 12345) % 2147483648
-    const j = s % (i + 1)
+    const j = Math.floor(nextRand() * (i + 1))
     const tmp = a[i]
     a[i] = a[j]
     a[j] = tmp

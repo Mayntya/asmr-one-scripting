@@ -1,8 +1,11 @@
 import {
   Button,
+  Capsule,
+  Circle,
   HStack,
   Image,
   Rectangle,
+  RoundedRectangle,
   Script,
   Spacer,
   Text,
@@ -91,7 +94,7 @@ function ControlBtn({
       <ZStack
         frame={{ width: size, height: size }}
         background={bg}
-        border={primary ? undefined : { style: "rgba(255,255,255,0.22)", width: 0.5 }}
+        overlay={primary ? undefined : <Circle stroke={{ shapeStyle: "rgba(255,255,255,0.22)", strokeStyle: { lineWidth: 0.75 } }} padding={0.375} />}
         clipShape={shape(size / 2)}
         shadow={primary ? { color: "rgba(0,0,0,0.35)", radius: 8, y: 3 } : undefined}
       >
@@ -208,7 +211,7 @@ function StatusPill({ playing, accent }: { playing: boolean; accent: Color }) {
       spacing={4}
       padding={{ horizontal: 8, vertical: 3.5 }}
       background="rgba(0, 0, 0, 0.46)"
-      border={{ style: "rgba(255,255,255,0.16)", width: 0.5 }}
+      overlay={<Capsule stroke={{ shapeStyle: "rgba(255,255,255,0.16)", strokeStyle: { lineWidth: 0.75 } }} padding={0.375} />}
       clipShape="capsule"
     >
       <Image
@@ -335,7 +338,7 @@ function MediumView({ state, w, h }: { state: WidgetState; w: number; h: number 
               {state.circle || state.workTitle}
             </Text>
             <HStack spacing={6} alignment="center" padding={{ top: 2 }}>
-              <ProgressBar ratio={ratio} accent={accent} width={Math.max(70, w - 216)} />
+              <ProgressBar ratio={ratio} accent={accent} width={Math.max(56, w - 224)} />
               {state.duration > 0 ? (
                 <Text font={10} foregroundStyle="rgba(255,255,255,0.72)" lineLimit={1} fixedSize monospacedDigit>
                   {formatDuration(state.duration)}
@@ -394,7 +397,7 @@ function LargeView({ state, w, h }: { state: WidgetState; w: number; h: number }
           spacing={10}
           padding={14}
           background="rgba(18, 14, 22, 0.56)"
-          border={{ style: "rgba(255,255,255,0.16)", width: 0.6 }}
+          overlay={<RoundedRectangle cornerRadius={19.625} style="continuous" stroke={{ shapeStyle: "rgba(255,255,255,0.16)", strokeStyle: { lineWidth: 0.75 } }} padding={0.375} />}
           clipShape={shape(20)}
           frame={{ maxWidth: Infinity }}
         >
@@ -454,7 +457,7 @@ function LargeView({ state, w, h }: { state: WidgetState; w: number; h: number }
 
 function WidgetView({ state }: { state: WidgetState | null }) {
   const size = Widget.displaySize
-  const w = size?.width || (Widget.family === "systemSmall" ? 158 : Widget.family === "systemLarge" ? 338 : 338)
+  const w = size?.width || (Widget.family === "systemSmall" ? 158 : Widget.family === "systemExtraLarge" ? 715 : 338)
   const h = size?.height || (Widget.family === "systemLarge" ? 354 : 158)
 
   if (state == null) return <EmptyWidget w={w} h={h} />

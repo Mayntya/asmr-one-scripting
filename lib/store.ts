@@ -1,6 +1,6 @@
 import type { Work } from "./api"
 import { assetUrl, fetchCloudFavorites, fixWorkHosts, isLoggedIn, onHostChange, onWorksLoaded, pushCloudFavorite } from "./api"
-import { readDataFile, writeDataFile } from "./filestore"
+import { readDataFile, writeDataFile, joinDocPath } from "./filestore"
 
 export interface HistoryItem {
   work: Work
@@ -46,6 +46,8 @@ interface LibraryData {
   /** —— 同步辅助 —— 每一项的发生时间（毫秒），以及删除墓碑。没有它们多端合并就分不清谁新。 */
   favAt: Record<string, number>
   favDel: Record<string, number>
+  /** 待同步到 asmr.one 云端收藏夹的取消收藏队列（云端确认删除后立刻清除，不会永久压制网页端重新收藏）。 */
+  cloudFavDel: Record<string, number>
   likedDel: Record<string, number>
   historyDel: Record<string, number>
   progressAt: Record<string, number>
@@ -63,6 +65,7 @@ function emptyData(): LibraryData {
     progress: {},
     favAt: {},
     favDel: {},
+    cloudFavDel: {},
     likedDel: {},
     historyDel: {},
     progressAt: {},
@@ -115,13 +118,16 @@ export interface LibrarySync {
   progressDel: Record<string, number>
 }
 
-const FILE = FileManager.documentsDirectory + "asmr-library.json"
+const FILE = joinDocPath("asmr-library.json")
 /** 文件写不进去（Mac 脚本没开文件权限）时的兜底键。 */
 const FALLBACK_KEY = "asmr.library.fallback"
 /** 浏览作品缓存单独落盘，避免播放中每 5 秒保存进度时跟着序列化几百 KB。 */
-const WORKS_FILE = FileManager.documentsDirectory + "asmr-works-cache.json"
+const WORKS_FILE = joinDocPath("asmr-works-cache.json")
 const WORKS_FALLBACK_KEY = "asmr.works.fallback"
 const MAX_CACHED_WORKS = 500
+const MAX_PROGRESS_KEYS = 500
+const MAX_TRACK_RECORDS = 1000
+const DAY_MS = 86400000
 
 class Library {
   data: LibraryData = emptyData()
@@ -130,6 +136,7 @@ class Library {
   private pending = 0
   private worksTimer: any = null
   private worksDirty = false
+  private cloudSyncInflight: Promise<boolean> | null = null
 
   constructor() {
     this.load()
@@ -152,9 +159,24 @@ class Library {
       const raw = readDataFile(FILE, FALLBACK_KEY)
       if (raw == null) return
       const parsed = JSON.parse(raw)
+      const now = Date.now()
       const base = emptyData()
+      const favDel = pruneDel(stampMap(parsed.favDel), now)
+      // 兼容老版本：如果还没迁出 cloudFavDel，仅保留 24 小时内的取消收藏待同步到云端
+      const cloudFavDel: Record<string, number> =
+        parsed.cloudFavDel != null && typeof parsed.cloudFavDel === "object"
+          ? stampMap(parsed.cloudFavDel)
+          : (() => {
+              const out: Record<string, number> = {}
+              for (const k of Object.keys(favDel)) {
+                if (now - favDel[k] < DAY_MS) out[k] = favDel[k]
+              }
+              return out
+            })()
       this.data = {
-        favorites: Array.isArray(parsed.favorites) ? parsed.favorites.map(asWork) : base.favorites,
+        favorites: Array.isArray(parsed.favorites)
+          ? parsed.favorites.filter((w: any) => w != null && typeof w.id === "number").map(asWork)
+          : base.favorites,
         liked: Array.isArray(parsed.liked)
           ? parsed.liked.filter(
               (it: any) =>
@@ -164,26 +186,29 @@ class Library {
             )
           : base.liked,
         history: Array.isArray(parsed.history)
-          ? parsed.history.map((h: any) =>
-              h != null && h.work != null ? { ...h, work: asWork(h.work) } : h
-            )
+          ? parsed.history
+              .filter((h: any) => h != null && h.work != null && typeof h.work.id === "number")
+              .map((h: any) => ({ ...h, work: asWork(h.work) }))
           : base.history,
         tracks: Array.isArray(parsed.tracks)
-          ? parsed.tracks.map((r: any) =>
-              r != null && typeof r.cover === "string" ? { ...r, cover: assetUrl(r.cover) } : r
-            )
+          ? parsed.tracks
+              .filter((r: any) => r != null && typeof r.key === "string")
+              .map((r: any) => (typeof r.cover === "string" ? { ...r, cover: assetUrl(r.cover) } : r))
           : base.tracks,
         hours:
           Array.isArray(parsed.hours) && parsed.hours.length === 24 ? parsed.hours.map((n: any) => Number(n) || 0) : base.hours,
         totalSeconds: Number(parsed.totalSeconds ?? 0) || 0,
         progress: parsed.progress != null && typeof parsed.progress === "object" ? parsed.progress : {},
         favAt: stampMap(parsed.favAt),
-        favDel: stampMap(parsed.favDel),
-        likedDel: stampMap(parsed.likedDel),
-        historyDel: stampMap(parsed.historyDel),
+        favDel,
+        cloudFavDel,
+        likedDel: pruneDel(stampMap(parsed.likedDel), now),
+        historyDel: pruneDel(stampMap(parsed.historyDel), now),
         progressAt: stampMap(parsed.progressAt),
-        progressDel: stampMap(parsed.progressDel),
+        progressDel: pruneDel(stampMap(parsed.progressDel), now),
       }
+      this.pruneProgress()
+      this.pruneTracks()
       // 兼容老版本：把原来混在 asmr-library.json 里的 works 迁移到独立缓存文件
       if (this.worksCache.length === 0 && Array.isArray(parsed.works) && parsed.works.length > 0) {
         this.worksCache = parsed.works.slice(-MAX_CACHED_WORKS).map(asWork)
@@ -335,12 +360,31 @@ class Library {
     return typeof t === "number" && isFinite(t) ? t : 0
   }
 
+  private pruneProgress() {
+    const keys = Object.keys(this.data.progress)
+    if (keys.length <= MAX_PROGRESS_KEYS + 100) return
+    keys.sort((a, b) => (this.data.progressAt[b] ?? 0) - (this.data.progressAt[a] ?? 0))
+    for (const k of keys.slice(MAX_PROGRESS_KEYS)) {
+      delete this.data.progress[k]
+      delete this.data.progressAt[k]
+    }
+  }
+
+  private pruneTracks() {
+    if (this.data.tracks.length <= MAX_TRACK_RECORDS + 200) return
+    this.data.tracks.sort(
+      (a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0) || (Number(b.plays) || 0) - (Number(a.plays) || 0)
+    )
+    this.data.tracks = this.data.tracks.slice(0, MAX_TRACK_RECORDS)
+  }
+
   setTrackProgress(key: string, seconds: number) {
     const old = this.data.progress[key] ?? -1
     if (Math.abs(old - seconds) < 2) return
     this.data.progress[key] = Math.max(0, seconds)
     this.data.progressAt[key] = Date.now()
     delete this.data.progressDel[key]
+    this.pruneProgress()
     this.save(false)
   }
 
@@ -361,10 +405,10 @@ class Library {
         const s = readDataFile(file, fallbackKey)
         if (s == null) return 0
         try {
-          return new TextEncoder().encode(s).length
-        } catch {
-          return s.length * 2
-        }
+          const enc = (globalThis as any).TextEncoder
+          if (typeof enc === "function") return new enc().encode(s).length
+        } catch {}
+        return s.length * 2
       } catch {
         return 0
       }
@@ -377,54 +421,89 @@ class Library {
   }
 
   toggleFavorite(work: Work): boolean {
+    const idKey = String(work.id)
     if (this.isFavorite(work.id)) {
       this.data.favorites = this.data.favorites.filter((w) => w.id !== work.id)
-      delete this.data.favAt[String(work.id)]
-      this.data.favDel[String(work.id)] = Date.now()
+      delete this.data.favAt[idKey]
+      const now = Date.now()
+      this.data.favDel[idKey] = now
+      this.data.cloudFavDel[idKey] = now
       this.save()
-      pushCloudFavorite([work.id], false)
+      pushCloudFavorite([work.id], false).then((ok) => {
+        if (!ok) return
+        if (this.data.cloudFavDel[idKey] != null) {
+          delete this.data.cloudFavDel[idKey]
+          this.save(false)
+        }
+      })
       return false
     }
     this.data.favorites = [work, ...this.data.favorites]
-    this.data.favAt[String(work.id)] = Date.now()
-    delete this.data.favDel[String(work.id)]
+    this.data.favAt[idKey] = Date.now()
+    delete this.data.favDel[idKey]
+    delete this.data.cloudFavDel[idKey]
     this.save()
     pushCloudFavorite([work.id], true)
     return true
   }
 
-  /** 和服务端收藏夹双向对齐：云端有的收进来（尊重本地删除墓碑），本地有云端没的推上去。 */
+  /** 和服务端收藏夹双向对齐：云端有的收进来（尊重待同步的本地取消收藏），本地有云端没的推上去。 */
   async syncCloud(): Promise<boolean> {
     if (!isLoggedIn()) return false
-    try {
-      const remote = await fetchCloudFavorites()
-      const remoteIds = new Set(remote.map((w) => w.id))
-      const local = this.data.favorites
-      const localIds = new Set(local.map((w) => w.id))
-      const now = Date.now()
+    if (this.cloudSyncInflight != null) return this.cloudSyncInflight
+    const job = (async () => {
+      try {
+        const remote = await fetchCloudFavorites()
+        const remoteIds = new Set(remote.map((w) => w.id))
+        const local = this.data.favorites
+        const localIds = new Set(local.map((w) => w.id))
+        const now = Date.now()
 
-      const merged = [...local]
-      const toRemoveRemote: number[] = []
-      for (const w of remote) {
-        if (localIds.has(w.id)) continue
-        const idKey = String(w.id)
-        if ((this.data.favDel[idKey] ?? 0) > 0) {
-          // 本地近期取消过收藏，不再把云端旧项拉回来，顺手补删云端
-          toRemoveRemote.push(w.id)
-          continue
+        const merged = [...local]
+        const toRemoveRemote: number[] = []
+        for (const w of remote) {
+          if (localIds.has(w.id)) continue
+          const idKey = String(w.id)
+          if ((this.data.cloudFavDel[idKey] ?? 0) > 0) {
+            // 本地有尚未确认同步到云端的取消收藏，先补删云端
+            toRemoveRemote.push(w.id)
+            continue
+          }
+          merged.push(w)
+          if (this.data.favAt[idKey] == null) this.data.favAt[idKey] = now
         }
-        merged.push(w)
-        if (this.data.favAt[idKey] == null) this.data.favAt[idKey] = now
-      }
-      this.data.favorites = merged
-      this.save()
+        this.data.favorites = merged
+        this.save()
 
-      const toPush = local.filter((w) => !remoteIds.has(w.id)).map((w) => w.id)
-      if (toPush.length > 0) await pushCloudFavorite(toPush, true)
-      if (toRemoveRemote.length > 0) await pushCloudFavorite(toRemoveRemote, false)
-      return true
-    } catch {
-      return false
+        const toPush = local.filter((w) => !remoteIds.has(w.id)).map((w) => w.id)
+        if (toPush.length > 0) await pushCloudFavorite(toPush, true)
+        if (toRemoveRemote.length > 0) {
+          const ok = await pushCloudFavorite(toRemoveRemote, false)
+          if (ok) {
+            for (const id of toRemoveRemote) delete this.data.cloudFavDel[String(id)]
+            this.save(false)
+          }
+        } else {
+          // 云端本来就没有这些已删项，清掉对应的待删除标记，防止以后网页端重新收藏被误删
+          let cleaned = false
+          for (const k of Object.keys(this.data.cloudFavDel)) {
+            if (!remoteIds.has(Number(k))) {
+              delete this.data.cloudFavDel[k]
+              cleaned = true
+            }
+          }
+          if (cleaned) this.save(false)
+        }
+        return true
+      } catch {
+        return false
+      }
+    })()
+    this.cloudSyncInflight = job
+    try {
+      return await job
+    } finally {
+      this.cloudSyncInflight = null
     }
   }
 
@@ -459,7 +538,11 @@ class Library {
 
   clearFavorites() {
     const now = Date.now()
-    for (const w of this.data.favorites) this.data.favDel[String(w.id)] = now
+    for (const w of this.data.favorites) {
+      const k = String(w.id)
+      this.data.favDel[k] = now
+      this.data.cloudFavDel[k] = now
+    }
     this.data.favorites = []
     this.data.favAt = {}
     this.save()
@@ -501,6 +584,7 @@ class Library {
         },
         ...this.data.tracks,
       ]
+      this.pruneTracks()
     }
 
     this.pending += 1
@@ -537,10 +621,14 @@ class Library {
   /** 网关换线了：把内存里所有封面地址改指当前 host，界面才会好。 */
   rehost() {
     const d = this.data
-    d.favorites = d.favorites.map(fixWorkHosts)
-    this.worksCache = this.worksCache.map(fixWorkHosts)
-    d.history = d.history.map((h) => ({ ...h, work: fixWorkHosts(h.work) }))
-    d.tracks = d.tracks.map((r) => ({ ...r, cover: assetUrl(r.cover) }))
+    d.favorites = d.favorites.filter((w) => w != null && typeof w.id === "number").map(fixWorkHosts)
+    this.worksCache = this.worksCache.filter((w) => w != null && typeof w.id === "number").map(fixWorkHosts)
+    d.history = d.history
+      .filter((h) => h != null && h.work != null && typeof h.work.id === "number")
+      .map((h) => ({ ...h, work: fixWorkHosts(h.work) }))
+    d.tracks = d.tracks
+      .filter((r) => r != null && typeof r.key === "string")
+      .map((r) => ({ ...r, cover: assetUrl(r.cover) }))
     this.saveWorks()
     this.save(true)
   }

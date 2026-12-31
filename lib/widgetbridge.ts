@@ -22,6 +22,8 @@ export interface WidgetState {
   duration: number
   index: number
   count: number
+  prevTitle?: string
+  nextTitle?: string
   accent: string
   ts: number
 }
@@ -55,6 +57,7 @@ let fetchingCoverUrl = ""
 let lastStamp = ""
 let lastCmdId: string | null = null
 let lastReloadAt = 0
+let lastSyncWriteAt = 0
 
 function hasLocalCover(): boolean {
   try {
@@ -97,15 +100,20 @@ function reloadWidgetThrottled(force = false) {
 
 /** 把当前播放器状态写入共享域；仅在关键状态变化或 force 时刷新小组件，保护 WidgetKit 刷新预算。 */
 export function syncWidgetState(forceReload = false) {
+  if (isMac) return
   const s = player.state
   const w = s.work
   if (w == null) return
   const tr = s.tracks[s.index]
+  const n = s.tracks.length
+  const prevTitle = n > 0 ? s.tracks[(s.index - 1 + n) % n]?.title || "" : ""
+  const nextTitle = n > 0 ? s.tracks[(s.index + 1) % n]?.title || "" : ""
   const coverUrl = assetUrl(w.cover || w.thumb || w.samCover)
   if (coverUrl.length > 0 && (coverUrl !== cachedCoverUrl || !hasLocalCover())) {
     cacheCoverForWidget(coverUrl)
   }
-  const coverPath = coverUrl === cachedCoverUrl && hasLocalCover() ? WIDGET_COVER_PATH : hasLocalCover() ? WIDGET_COVER_PATH : ""
+  // 只有当前作品封面已落盘时才传本地路径，避免切作品瞬间显示上一部作品的旧封面
+  const coverPath = coverUrl.length > 0 && coverUrl === cachedCoverUrl && hasLocalCover() ? WIDGET_COVER_PATH : ""
   const accent = String(palette("dark").accent)
   const next: WidgetState = {
     workId: w.id,
@@ -118,10 +126,13 @@ export function syncWidgetState(forceReload = false) {
     time: Math.floor(s.time || 0),
     duration: Math.floor(s.duration || tr?.duration || 0),
     index: s.index,
-    count: s.tracks.length,
+    count: n,
+    prevTitle,
+    nextTitle,
     accent,
     ts: Date.now(),
   }
+  lastSyncWriteAt = next.ts
   writeWidgetState(next)
 
   const stamp = `${next.workId}|${next.index}|${next.playing ? 1 : 0}|${next.coverPath ? 1 : 0}|${next.accent}`
@@ -162,6 +173,7 @@ let subscribed = false
 
 /** 启动小组件桥接：订阅播放器关键变化，供 index.tsx 启动时调用。 */
 export function initWidgetBridge() {
+  if (isMac) return
   if (subscribed) return
   subscribed = true
   // 先记一下启动前已有的命令 id，免得误执行旧命令
@@ -181,9 +193,14 @@ export function initWidgetBridge() {
   })
 }
 
-/** 心跳里每秒轮询一次小组件发来的控制命令。 */
+/** 心跳里每秒轮询一次小组件发来的控制命令；播放中每 30 秒低频刷新一次进度快照。 */
 export function widgetTick() {
+  if (isMac) return
   if (pollWidgetCmd()) {
     syncWidgetState(true)
+    return
+  }
+  if (player.state.playing && Date.now() - lastSyncWriteAt >= 30000) {
+    syncWidgetState(false)
   }
 }

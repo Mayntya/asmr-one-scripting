@@ -1,6 +1,6 @@
 {
-  "version": "2.5.0",
-  "date": "2026-12-28",
-  "notes": "新增 iOS 桌面交互小组件（全幅封面 + 播放控件，小/中/大号）；修复下载完成逻辑与云端同步墓碑；播放页正在播放曲目高亮、卡片角标与多页 UI 细节优化",
+  "version": "2.6.0",
+  "date": "2026-12-31",
+  "notes": "发现页三频道重构与设置页视觉精修（消除全站圆角描边毛刺）；详情页智能音频版本切换与全目录/图文预览；网络四网关竞速容灾、本地缓存秒开与测速切换页；全新收听口味报告（听觉画像、可交互 24h 节律、DonutChart 环图与一键分享长图）",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

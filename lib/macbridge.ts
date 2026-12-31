@@ -41,7 +41,9 @@ type MacCmd = { id: string; cmd: string; value?: number }
 
 /** 上次看到的命令原文；启动时先读一次，免得把历史命令当成新命令执行。 */
 let lastCmd: string | null = null
-/** 上次写进共享域的清单元数据；没变就不重复构造与序列化。 */
+/** 上次写进共享域的状态签名与时间，空闲/暂停时避免每秒无意义写盘。 */
+let lastNowSig = ""
+let lastNowAt = 0
 let lastQueue = ""
 let lastQueueWorkId = -1
 let lastQueueTracks: any = null
@@ -50,14 +52,40 @@ let lastQueueCover = ""
 /** 太长的工作会塞爆共享域，截一截——菜单栏也不是拿来读 300 轨的。 */
 const MAX_TRACKS = 100
 const MAX_TITLE = 90
+const HEARTBEAT_MS = 5000
 
-function writeNow() {
+/** 初始化菜单栏桥接：先把启动前已有的历史命令记下来，避免首次新装时吞掉用户的第一次点击。 */
+export function initMacBridge() {
+  if (!isMac) return
+  if (lastCmd != null) return
+  try {
+    const raw = Storage.get<string>(MAC_CMD_KEY, { shared: true })
+    lastCmd = typeof raw === "string" ? raw : ""
+  } catch {
+    lastCmd = ""
+  }
+}
+
+function writeNow(force = false) {
   const s = player.state
   const w = s.work
+  const nowMs = Date.now()
   const cover = w != null ? assetUrl(w.cover || w.thumb || w.samCover) : ""
   const tr = s.tracks[s.index]
+  const title = w == null ? "" : tr?.title || w.title || ""
+  const sig = `${w?.id ?? 0}|${s.index}|${s.playing ? 1 : 0}|${s.loading ? 1 : 0}|${Math.floor(s.time)}|${Math.floor(s.duration)}|${cover}|${title}`
+  if (!force) {
+    if (w == null) {
+      if (lastNowSig === sig) return
+    } else if (sig === lastNowSig && nowMs - lastNowAt < HEARTBEAT_MS) {
+      return
+    }
+  }
+  lastNowSig = sig
+  lastNowAt = nowMs
+
   const now: MacNow = {
-    title: w == null ? "" : tr?.title || w.title || "",
+    title,
     sub: w?.circle ?? "",
     work: w?.title ?? "",
     cover,
@@ -67,7 +95,7 @@ function writeNow() {
     duration: s.duration,
     index: s.index,
     count: s.tracks.length,
-    ts: Date.now(),
+    ts: nowMs,
   }
   Storage.set(MAC_NOW_KEY, JSON.stringify(now), { shared: true })
 
@@ -96,9 +124,7 @@ function writeNow() {
 
 function applyCmd(raw: string) {
   if (lastCmd == null) {
-    // 第一次读到的是历史命令，只记不执行
-    lastCmd = raw
-    return
+    initMacBridge()
   }
   if (raw === lastCmd) return
   lastCmd = raw
@@ -115,6 +141,7 @@ function applyCmd(raw: string) {
 /** 主程序心跳（index.tsx 每秒调一次）：把播放态写进共享域，并读菜单栏发来的命令。 */
 export function macTick() {
   if (!isMac) return
+  initMacBridge()
   let ran = false
   try {
     writeNow()
@@ -131,7 +158,7 @@ export function macTick() {
   // 执行完命令马上补写一次，不然菜单栏还要多等一整秒才看到结果
   if (ran) {
     try {
-      writeNow()
+      writeNow(true)
     } catch {}
   }
 }

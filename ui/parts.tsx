@@ -1,6 +1,28 @@
-import { HStack, Image, Navigation, Rectangle, Spacer, Text, VStack, ZStack } from "scripting"
-import type { Color, VirtualNode } from "scripting"
-import { glass, glassCircle, rjCode, shape, usePalette } from "../lib/theme"
+import { Capsule, Circle, HStack, Image, Navigation, Rectangle, RoundedRectangle, Spacer, Text, VStack, ZStack } from "scripting"
+import type { Color } from "scripting"
+import { isMac } from "../lib/platform"
+import { glass, shape, usePalette } from "../lib/theme"
+
+/** 沿圆角 / 胶囊 / 圆形曲线描边的 overlay，替代直角 border，彻底消除圆角裁切毛刺。 */
+export function ringStroke(radius: number | "capsule" | "circle", color: Color, width = 1) {
+  const inset = width / 2
+  const stroke = { shapeStyle: color, strokeStyle: { lineWidth: width } }
+  if (radius === "circle") {
+    return <Circle stroke={stroke} padding={inset} allowsHitTesting={false} />
+  }
+  if (radius === "capsule") {
+    return <Capsule stroke={stroke} padding={inset} allowsHitTesting={false} />
+  }
+  return (
+    <RoundedRectangle
+      cornerRadius={Math.max(0, radius - inset)}
+      style="continuous"
+      stroke={stroke}
+      padding={inset}
+      allowsHitTesting={false}
+    />
+  )
+}
 
 export function PageHeader({
   title,
@@ -18,9 +40,16 @@ export function PageHeader({
 }) {
   const T = usePalette()
   const dismiss = Navigation.useDismiss()
+  const sidePad = back === true || (right != null && right.length > 0) || trailing != null ? 56 : 0
   return (
     <ZStack frame={{ maxWidth: Infinity, minHeight: 40 }}>
-      <Text font="title3" fontWeight="bold" foregroundStyle={T.text}>
+      <Text
+        font="title3"
+        fontWeight="bold"
+        foregroundStyle={T.text}
+        lineLimit={1}
+        padding={{ horizontal: sidePad }}
+      >
         {title}
       </Text>
       <HStack spacing={10} frame={{ maxWidth: Infinity }} alignment="center">
@@ -55,7 +84,8 @@ export function PageHeader({
   )
 }
 
-export function SectionLabel({ text, right }: { text: string; right?: string }) {  const T = usePalette()
+export function SectionLabel({ text, right }: { text: string; right?: string }) {
+  const T = usePalette()
   return (
     <HStack frame={{ maxWidth: Infinity }} padding={{ top: 4 }} alignment="center">
       <Text font="title3" fontWeight="bold" foregroundStyle={T.text}>
@@ -71,7 +101,8 @@ export function SectionLabel({ text, right }: { text: string; right?: string }) 
   )
 }
 
-export function EmptyState({ icon, text }: { icon: string; text: string }) {  const T = usePalette()
+export function EmptyState({ icon, text }: { icon: string; text: string }) {
+  const T = usePalette()
   return (
     <VStack spacing={10} padding={{ top: 80 }} frame={{ maxWidth: Infinity }}>
       <Image systemName={icon} font="largeTitle" foregroundStyle={T.cardHi} />
@@ -82,14 +113,103 @@ export function EmptyState({ icon, text }: { icon: string; text: string }) {  co
   )
 }
 
-/** 分组小标题：Apple 设置页那种全大写灰字。 */
+/** 设置页居中列容器：Mac 上限宽 680pt 居中（对齐 macOS 系统设置），iOS 保持全宽边距。 */
+export function SettingsColumn({
+  children,
+  padTop = 8,
+  padBottom = 60,
+  spacing = 12,
+}: {
+  children: any
+  padTop?: number
+  padBottom?: number
+  spacing?: number
+}) {
+  if (isMac) {
+    return (
+      <HStack spacing={0} frame={{ maxWidth: Infinity }} alignment="top">
+        <Spacer />
+        <VStack
+          spacing={spacing}
+          padding={{ horizontal: 20, top: padTop, bottom: padBottom }}
+          frame={{ maxWidth: 680 }}
+        >
+          {children}
+        </VStack>
+        <Spacer />
+      </HStack>
+    )
+  }
+  return (
+    <VStack
+      spacing={spacing}
+      padding={{ horizontal: 16, top: padTop, bottom: padBottom }}
+      frame={{ maxWidth: Infinity }}
+    >
+      {children}
+    </VStack>
+  )
+}
+
+/** 分段切换条（发现页三频道等使用）。 */
+export function SegmentedBar<T extends string>({
+  items,
+  value,
+  onChange,
+}: {
+  items: { key: T; label: string }[]
+  value: T
+  onChange: (key: T) => void
+}) {
+  const T = usePalette()
+  return (
+    <HStack
+      spacing={4}
+      padding={3}
+      background={T.card}
+      overlay={ringStroke(14, T.border, 0.75)}
+      clipShape={shape(14)}
+      frame={{ maxWidth: Infinity }}
+    >
+      {items.map((it) => {
+        const active = it.key === value
+        return (
+          <HStack
+            key={it.key}
+            spacing={0}
+            padding={{ vertical: isMac ? 8 : 7 }}
+            frame={{ maxWidth: Infinity }}
+            background={active ? T.accent : undefined}
+            clipShape={shape(11)}
+            contentShape="rect"
+            onTapGesture={() => {
+              if (!active) onChange(it.key)
+            }}
+          >
+            <Text
+              font="subheadline"
+              fontWeight={active ? "semibold" : "medium"}
+              foregroundStyle={active ? T.onAccent : T.sub}
+              lineLimit={1}
+            >
+              {it.label}
+            </Text>
+          </HStack>
+        )
+      })}
+    </HStack>
+  )
+}
+
+/** 分组小标题：Apple 设置页那种清晰分组标题。 */
 export function GroupLabel({ text }: { text: string }) {
   const T = usePalette()
   return (
     <Text
       font="footnote"
-      foregroundStyle={T.faint}
-      padding={{ horizontal: 4, top: 6 }}
+      fontWeight="semibold"
+      foregroundStyle={T.sub}
+      padding={{ horizontal: 6, top: 8, bottom: 2 }}
       frame={{ maxWidth: Infinity, alignment: "leading" }}
     >
       {text}
@@ -104,8 +224,8 @@ export function ListCard({ children }: { children: any }) {
     <VStack
       spacing={0}
       background={T.card}
-      border={{ style: T.border, width: 0.5 }}
-      clipShape={shape(16)}
+      overlay={ringStroke(18, T.border, 0.75)}
+      clipShape={shape(18)}
       frame={{ maxWidth: Infinity }}
     >
       {children}
@@ -115,10 +235,16 @@ export function ListCard({ children }: { children: any }) {
 
 export function ListRow({
   icon,
+  iconBg,
+  iconFg,
   imageUrl,
   title,
   detail,
   value,
+  dot,
+  badge,
+  badgeBg,
+  badgeFg,
   chevron,
   checked,
   last,
@@ -126,11 +252,21 @@ export function ListRow({
   onTap,
 }: {
   icon?: string
+  /** 语义彩色图标底色；不传则用主题淡底。 */
+  iconBg?: Color
+  /** 显式图标前景色；传了 iconBg 时默认白色。 */
+  iconFg?: Color
   /** 左侧改用封面缩略图（横图比例，不用方块）。 */
   imageUrl?: string
   title: string
   detail?: string
   value?: string
+  /** 右侧 value 前的小状态圆点。 */
+  dot?: Color
+  /** 右侧胶囊角标。 */
+  badge?: string
+  badgeBg?: Color
+  badgeFg?: Color
   chevron?: boolean
   checked?: boolean
   last?: boolean
@@ -138,6 +274,9 @@ export function ListRow({
   onTap?: () => void
 }) {
   const T = usePalette()
+  const resolvedIconFg: Color =
+    iconFg ?? (iconBg != null ? "#FFFFFF" : danger === true ? T.accent : T.accentText)
+  const resolvedIconBg: Color = iconBg ?? T.accentSoft
   return (
     <VStack spacing={0} frame={{ maxWidth: Infinity }}>
       <HStack
@@ -162,18 +301,18 @@ export function ListRow({
         ) : icon != null ? (
           <ZStack
             frame={{ width: 30, height: 30 }}
-            background={T.accentSoft}
+            background={resolvedIconBg}
             clipShape={shape(8)}
           >
             <Image
               systemName={icon}
               font="footnote"
               fontWeight="semibold"
-              foregroundStyle={danger === true ? T.accent : T.accentText}
+              foregroundStyle={resolvedIconFg}
             />
           </ZStack>
         ) : null}
-        <VStack alignment="leading" spacing={1}>
+        <VStack alignment="leading" spacing={2}>
           <Text font="body" foregroundStyle={danger === true ? T.accent : T.text} lineLimit={1}>
             {title}
           </Text>
@@ -184,8 +323,24 @@ export function ListRow({
           ) : null}
         </VStack>
         <Spacer />
+        {dot != null ? (
+          <Rectangle fill={dot} frame={{ width: 10, height: 10 }} clipShape="circle" />
+        ) : null}
+        {badge != null ? (
+          <Text
+            font="caption2"
+            fontWeight="semibold"
+            foregroundStyle={badgeFg ?? T.onAccent}
+            padding={{ horizontal: 8, vertical: 3 }}
+            background={badgeBg ?? T.accent}
+            clipShape="capsule"
+            lineLimit={1}
+          >
+            {badge}
+          </Text>
+        ) : null}
         {value != null ? (
-          <Text font="body" foregroundStyle={T.faint} lineLimit={1}>
+          <Text font="subheadline" foregroundStyle={T.faint} lineLimit={1}>
             {value}
           </Text>
         ) : null}
@@ -200,7 +355,7 @@ export function ListRow({
         <Rectangle
           fill={T.border}
           frame={{ maxWidth: "infinity", height: 0.5 }}
-          padding={{ leading: imageUrl != null || icon != null ? 55 : 14 }}
+          padding={{ leading: imageUrl != null || icon != null ? 56 : 14 }}
         />
       )}
     </VStack>

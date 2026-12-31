@@ -1,5 +1,4 @@
 import {
-  Button,
   HStack,
   Image,
   NavigationStack,
@@ -28,18 +27,18 @@ import {
   testDavConnection,
 } from "../lib/webdav"
 import type { DavConfig, DavSyncInfo } from "../lib/webdav"
-import { GroupLabel, ListCard, ListRow, PageHeader } from "./parts"
+import { GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
 function Field({ icon, children, last }: { icon: string; children: any; last?: boolean }) {
   const T = usePalette()
   return (
     <VStack spacing={0} frame={{ maxWidth: Infinity }}>
-      <HStack spacing={10} padding={{ horizontal: 12, vertical: 6 }} frame={{ maxWidth: Infinity }} alignment="center">
+      <HStack spacing={10} padding={{ horizontal: 14, vertical: 10 }} frame={{ maxWidth: Infinity }} alignment="center">
         <Image systemName={icon} font="footnote" foregroundStyle={T.faint} frame={{ width: 20 }} />
         {children}
       </HStack>
       {last === true ? null : (
-        <Rectangle fill={T.border} frame={{ maxWidth: "infinity", height: 0.5 }} padding={{ horizontal: 12 }} />
+        <Rectangle fill={T.border} frame={{ maxWidth: "infinity", height: 0.5 }} padding={{ leading: 44 }} />
       )}
     </VStack>
   )
@@ -127,34 +126,63 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <ScrollView navigationBarVisibility="hidden" background={<Rectangle fill={T.bg} ignoresSafeArea />}>
-        <VStack spacing={10} padding={{ horizontal: 16, top: padTop, bottom: 60 }} frame={{ maxWidth: Infinity }}>
+        <SettingsColumn padTop={padTop} padBottom={60}>
           <PageHeader title="WebDAV 同步" back />
 
           <VStack
             alignment="leading"
-            spacing={5}
-            padding={14}
+            spacing={8}
+            padding={16}
             frame={{ maxWidth: Infinity, alignment: "leading" }}
             background={T.card}
-            clipShape={shape(16)}
+            overlay={ringStroke(18, T.border, 0.75)}
+            clipShape={shape(18)}
           >
-            <HStack spacing={10} alignment="center" frame={{ maxWidth: Infinity }}>
-              <Image systemName="arrow.triangle.2.circlepath" font="title3" foregroundStyle={T.accentText} />
-              <Text font="headline" fontWeight="semibold" foregroundStyle={T.text}>
-                收藏与记录同步
-              </Text>
-              <Spacer />
-              <Text font="caption" foregroundStyle={T.faint}>
+            <HStack spacing={12} alignment="center" frame={{ maxWidth: Infinity }}>
+              <ZStack frame={{ width: 40, height: 40 }} background="#0EA5E9" clipShape={shape(12)}>
+                <Image systemName="arrow.triangle.2.circlepath" font="headline" fontWeight="semibold" foregroundStyle="#FFFFFF" />
+              </ZStack>
+              <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity }}>
+                <Text font="headline" fontWeight="semibold" foregroundStyle={T.text}>
+                  收藏与记录同步
+                </Text>
+                <Text font="caption2" foregroundStyle={T.faint} lineLimit={2}>
+                  {lastText}
+                </Text>
+              </VStack>
+              <Text
+                font="caption2"
+                fontWeight="semibold"
+                foregroundStyle={
+                  syncing
+                    ? T.accentText
+                    : configured
+                    ? T.scheme === "dark" ? "#4ADE80" : "#15803D"
+                    : T.faint
+                }
+                padding={{ horizontal: 9, vertical: 4 }}
+                background={
+                  syncing
+                    ? T.accentSoft
+                    : configured
+                    ? "rgba(34, 197, 94, 0.16)"
+                    : T.rowBg
+                }
+                clipShape="capsule"
+              >
                 {syncing ? "同步中…" : configured ? "已配置" : "未配置"}
               </Text>
             </HStack>
-            <Text font="caption2" foregroundStyle={T.faint}>
-              {lastText}
-            </Text>
           </VStack>
 
           <GroupLabel text="WebDAV 服务器" />
-          <VStack spacing={0} background={T.card} clipShape={shape(16)} frame={{ maxWidth: Infinity }}>
+          <VStack
+            spacing={0}
+            background={T.card}
+            overlay={ringStroke(18, T.border, 0.75)}
+            clipShape={shape(18)}
+            frame={{ maxWidth: Infinity }}
+          >
             <Field icon="link">
               <TextField
                 title=""
@@ -188,25 +216,39 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
           </VStack>
 
           <HStack spacing={10} frame={{ maxWidth: Infinity }}>
-            <Button
-              title={busy === "test" ? "测试中…" : "测试连接"}
-              action={() => {
+            <HStack
+              spacing={6}
+              padding={{ vertical: 13 }}
+              frame={{ maxWidth: Infinity }}
+              background={T.card}
+              overlay={ringStroke(14, T.border, 0.75)}
+              clipShape={shape(14)}
+              opacity={busy !== false ? 0.55 : 1}
+              contentShape="rect"
+              onTapGesture={() => {
                 if (busy === false) doTest()
               }}
-              buttonStyle="bordered"
-              disabled={busy !== false}
+            >
+              <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.text}>
+                {busy === "test" ? "测试中…" : "测试连接"}
+              </Text>
+            </HStack>
+            <HStack
+              spacing={6}
+              padding={{ vertical: 13 }}
               frame={{ maxWidth: Infinity }}
-            />
-            <Button
-              title={busy === "sync" ? "同步中…" : "立即同步"}
-              action={() => {
+              background={T.accent}
+              clipShape={shape(14)}
+              opacity={busy !== false ? 0.55 : 1}
+              contentShape="rect"
+              onTapGesture={() => {
                 if (busy === false) doSync()
               }}
-              buttonStyle="borderedProminent"
-              tint={T.accent as any}
-              disabled={busy !== false}
-              frame={{ maxWidth: Infinity }}
-            />
+            >
+              <Text font="subheadline" fontWeight="semibold" foregroundStyle={T.onAccent}>
+                {busy === "sync" ? "同步中…" : "立即同步"}
+              </Text>
+            </HStack>
           </HStack>
 
           {busy !== false ? (
@@ -219,7 +261,7 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
           ) : null}
 
           {msg != null ? (
-            <Text font="footnote" foregroundStyle={msg.ok ? T.sub : T.accentText}>
+            <Text font="footnote" foregroundStyle={msg.ok ? T.sub : T.accentText} padding={{ horizontal: 4 }}>
               {msg.text}
             </Text>
           ) : null}
@@ -228,6 +270,7 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
           <ListCard>
             <ListRow
               icon="arrow.clockwise"
+              iconBg="#0EA5E9"
               title="打开时自动同步"
               detail="打开 app 或回到前台时顺手同步一次"
               checked={auto}
@@ -242,10 +285,11 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
 
           <GroupLabel text="会同步什么" />
           <ListCard>
-            <ListRow icon="heart" title="收藏" detail="作品收藏，关注的标签 / CV / 社团" />
-            <ListRow icon="clock" title="播放记录" detail="最近播放、收听统计、续播位置" />
+            <ListRow icon="heart" iconBg="#F43F5E" title="收藏" detail="作品收藏，关注的标签 / CV / 社团" />
+            <ListRow icon="clock" iconBg="#8B5CF6" title="播放记录" detail="最近播放、收听统计、续播位置" />
             <ListRow
               icon="paintbrush.pointed"
+              iconBg="#14B8A6"
               title="个性化设置"
               detail="明暗模式、主题色调、播放速度、循环方式、音质、侧栏与最近主题"
               last
@@ -255,6 +299,7 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
           <ListCard>
             <ListRow
               icon="trash"
+              iconBg="#EF4444"
               title="清除 WebDAV 配置"
               detail="只删本机存的地址和密码，云端文件不动"
               danger
@@ -273,12 +318,12 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
           <Text
             font="caption2"
             foregroundStyle={T.faint}
-            padding={{ horizontal: 4, top: 6 }}
+            padding={{ horizontal: 6, top: 6 }}
             frame={{ maxWidth: Infinity, alignment: "leading" }}
           >
             多端按「谁的时间新听谁的」合并；删掉的条目会记 90 天墓碑，不会一同步又冒回来。收听时长取较大值（同一段在两端听没法相加）。密码只存在本机 Scripting 存储里，不会写进云端文件。
           </Text>
-        </VStack>
+        </SettingsColumn>
       </ScrollView>
     </ZStack>
   )
