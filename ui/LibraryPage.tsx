@@ -29,7 +29,7 @@ import { WorkCard } from "./WorkCard"
 import { WorkDetail } from "./WorkDetail"
 import { PlayerPage } from "./PlayerView"
 import { TagPage } from "./TagPage"
-import { ConfirmLayer, PageHeader, ringStroke } from "./parts"
+import { AmbientBackdrop, ConfirmLayer, PageHeader, SegmentedBar, ringStroke } from "./parts"
 
 function useLibraryVersion() {
   const [v, setV] = useState(0)
@@ -107,55 +107,48 @@ export function FavoritesPage({
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
-      <Rectangle fill={T.bg} ignoresSafeArea />
+      <AmbientBackdrop />
       <ScrollView navigationBarVisibility="hidden">
       <VStack spacing={12} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
         <PageHeader title="资料库" right="完成" onRight={onClose} />
 
-        <HStack spacing={8} frame={{ maxWidth: Infinity }}>
-          {SEGS.map((s) => {
-            const on = s.key === seg
-            return (
-              <Text
-                key={s.key}
-                font="subheadline"
-                fontWeight="semibold"
-                foregroundStyle={on ? T.onAccent : T.sub}
-                padding={{ horizontal: 14, vertical: 7 }}
-                background={on ? T.accent : T.card}
-                overlay={on ? undefined : ringStroke("capsule", T.border, 0.75)}
-                clipShape="capsule"
-                contentShape="rect"
-                onTapGesture={() => setSeg(s.key)}
-              >
-                {s.n > 0 ? `${s.label} ${s.n}` : s.label}
-              </Text>
-            )
-          })}
-          <Spacer />
-        </HStack>
+        <SegmentedBar
+          items={SEGS.map((s) => ({ key: s.key, label: s.n > 0 ? `${s.label} ${s.n}` : s.label }))}
+          value={seg}
+          onChange={(k) => setSeg(k as LikeKind | "works")}
+        />
 
+        <VStack
+          spacing={0}
+          frame={{ maxWidth: Infinity }}
+          animation={{ animation: Animation.smooth({ duration: 0.26 }), value: seg }}
+        >
         {seg === "works" ? (
           favs.length === 0 ? (
-            <Empty icon="heart.slash" text="还没有收藏的作品。作品页点一下心就进来了。" />
+            <VStack key="fav-works-empty" frame={{ maxWidth: Infinity }} transition={Transition.opacity().combined(Transition.scale(0.985))}>
+              <Empty icon="heart.slash" text="还没有收藏的作品。作品页点一下心就进来了。" />
+            </VStack>
           ) : (
-            <LazyVStack spacing={8} frame={{ maxWidth: Infinity }}>
+            <LazyVStack key="fav-works" spacing={8} frame={{ maxWidth: Infinity }} transition={Transition.opacity().combined(Transition.scale(0.985))}>
               {favs.map((w) => (
                 <WorkCard key={w.id} work={w} />
               ))}
             </LazyVStack>
           )
         ) : (
-          <LikedList
-            kind={seg}
-            items={seg === "tag" ? tags : cvs}
-            emptyText={
-              seg === "tag"
-                ? "还没收藏标签。进任意标签页，点右上角的心。"
-                : "还没收藏 CV。进任意 CV 页，点右上角的心。"
-            }
-          />
+          <VStack key={`fav-${seg}`} frame={{ maxWidth: Infinity }} transition={Transition.opacity().combined(Transition.scale(0.985))}>
+            <LikedList
+              kind={seg}
+              items={seg === "tag" ? tags : cvs}
+              emptyText={
+                seg === "tag"
+                  ? "还没收藏标签。进任意标签页，点右上角的心。"
+                  : "还没收藏 CV。进任意 CV 页，点右上角的心。"
+              }
+            />
+          </VStack>
         )}
+        </VStack>
       </VStack>
       </ScrollView>
     </ZStack>
@@ -263,7 +256,7 @@ export function HistoryPage({ onClose }: { onClose: () => void }) {
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
     <ScrollView
       navigationBarVisibility="hidden"
-      background={<Rectangle fill={T.bg} ignoresSafeArea />}
+      background={<AmbientBackdrop />}
     >
       <VStack spacing={14} padding={{ horizontal: 16, top: 8, bottom: 150 }} frame={{ maxWidth: Infinity }}>
         <PageHeader

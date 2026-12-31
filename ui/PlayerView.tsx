@@ -28,7 +28,7 @@ import type { Mesh } from "../lib/artwork"
 import { loadMesh, meshFor } from "../lib/artwork"
 import { MeshBackdrop } from "./MeshBackdrop"
 import { WorkDetail } from "./WorkDetail"
-import { ringStroke } from "./parts"
+import { glassRim, ringStroke } from "./parts"
 
 /** 播放页压在 mesh 背景上：深色给白字，浅色反过来给深字，玻璃块用半透明瓷白，别做成抠出来的白纸片。 */
 const ON_DARK = {
@@ -266,11 +266,11 @@ export function MiniPlayer({ active = true }: { active?: boolean } = {}) {
     <VStack padding={{ horizontal: 12, bottom: 8 }} frame={{ maxWidth: Infinity }}>
       <VStack
         spacing={0}
-        glassEffect={glass(20)}
-        background={T.rowBgHi}
-        overlay={ringStroke(20, T.border, 0.75)}
-        clipShape={shape(20)}
-        shadow={{ color: "rgba(0,0,0,0.28)", radius: 16, y: 6 }}
+        glassEffect={glass(22)}
+        background={T.glassTint}
+        overlay={glassRim(22, T, 0.9)}
+        clipShape={shape(22)}
+        shadow={{ color: "rgba(0,0,0,0.30)", radius: 20, y: 8 }}
         frame={{ maxWidth: Infinity }}
       >
         <HStack

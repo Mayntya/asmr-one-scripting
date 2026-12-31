@@ -24,7 +24,7 @@ import {
   usePalette,
 } from "../lib/theme"
 import type { AccentPreset, ThemeMode } from "../lib/theme"
-import { GroupLabel, ListCard, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, GroupLabel, ListCard, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
 const MODES: { key: ThemeMode; name: string }[] = [
   { key: "system", name: "跟随系统" },
@@ -129,13 +129,17 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <ScrollView
         navigationBarVisibility="hidden"
-        background={<Rectangle fill={T.bg} ignoresSafeArea />}
+        background={<AmbientBackdrop />}
       >
         <SettingsColumn padTop={padTop} padBottom={60}>
           <PageHeader title="外观" back />
 
           <GroupLabel text="外观模式" />
-          <HStack spacing={10} frame={{ maxWidth: Infinity }}>
+          <HStack
+            spacing={10}
+            frame={{ maxWidth: Infinity }}
+            animation={{ animation: Animation.spring({ duration: 0.3, bounce: 0.16 }), value: activeMode }}
+          >
             {MODES.map((m) => {
               const sel = activeMode === m.key
               return (
@@ -177,7 +181,12 @@ export function AppearancePage({ padTop = 8 }: { padTop?: number } = {}) {
 
           <GroupLabel text="主题色调" />
           <ListCard>
-            <VStack spacing={10} padding={{ horizontal: 14, top: 14, bottom: 14 }} frame={{ maxWidth: Infinity }}>
+            <VStack
+              spacing={10}
+              padding={{ horizontal: 14, top: 14, bottom: 14 }}
+              frame={{ maxWidth: Infinity }}
+              animation={{ animation: Animation.spring({ duration: 0.3, bounce: 0.18 }), value: active }}
+            >
               {[ACCENTS.slice(0, 6), ACCENTS.slice(6)].map((row, i) => (
                 <HStack key={i} spacing={10} frame={{ maxWidth: Infinity }}>
                   {row.map(dot)}

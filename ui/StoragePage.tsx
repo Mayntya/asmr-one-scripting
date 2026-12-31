@@ -27,7 +27,7 @@ import {
   subscribeOffline,
 } from "../lib/downloads"
 import type { OfflineWork, WorkProgress } from "../lib/downloads"
-import { ConfirmLayer, GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, ConfirmLayer, GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 import { OfflineWorkPage } from "./OfflineWorkPage"
 
 function dayOf(at: number | undefined): string | null {
@@ -84,7 +84,7 @@ export function StoragePage() {
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <ScrollView
         navigationBarVisibility="hidden"
-        background={<Rectangle fill={T.bg} ignoresSafeArea />}
+        background={<AmbientBackdrop />}
       >
         <SettingsColumn padBottom={60}>
           <PageHeader title="存储与离线" back />

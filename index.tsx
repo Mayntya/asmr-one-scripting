@@ -1,9 +1,9 @@
-import { AppEvents, Button, HStack, Image, Label, Navigation, NavigationStack, Rectangle, Script, Spacer, Tab, TabView, Text, useEffect, useObservable, useState, VStack } from "scripting"
+import { AppEvents, Button, HStack, Image, Label, Navigation, NavigationStack, Script, Spacer, Tab, TabView, Text, useEffect, useObservable, useState, VStack, ZStack } from "scripting"
 import { player } from "./lib/player"
 import { refreshAccount } from "./lib/api"
 import { library } from "./lib/store"
 import { ensureUpdateCheck } from "./lib/update"
-import { usePalette, themeMode, shape } from "./lib/theme"
+import { usePalette, themeMode, glass, shape } from "./lib/theme"
 import { isMac, MAC_WIN_W, MAC_WIN_H } from "./lib/platform"
 import { initMacBridge, macTick } from "./lib/macbridge"
 import { initWidgetBridge, syncWidgetState, widgetTick } from "./lib/widgetbridge"
@@ -14,6 +14,7 @@ import { DiscoverPage } from "./ui/DiscoverPage"
 import { FavoritesPage, HistoryPage } from "./ui/LibraryPage"
 import { MiniPlayer } from "./ui/PlayerView"
 import { ProfilePage } from "./ui/ProfilePage"
+import { AmbientBackdrop, GLASS_SHADOW, glassRim } from "./ui/parts"
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -55,9 +56,12 @@ function SideRow(props: { icon: string; title: string; selected: boolean; collap
         spacing={10}
         padding={{ horizontal: props.collapsed ? 0 : 10, vertical: 11 }}
         frame={{ maxWidth: Infinity, alignment: props.collapsed ? "center" : "leading" }}
+        glassEffect={props.selected ? glass(12) : undefined}
         background={props.selected ? T.accentSoft : hover ? T.rowBg : undefined}
-        clipShape={shape(10)}
+        overlay={props.selected ? glassRim(12, T, 0.75) : undefined}
+        clipShape={shape(12)}
         onHover={setHover}
+        animation={{ animation: Animation.smooth({ duration: 0.22 }), value: props.selected ? 2 : hover ? 1 : 0 }}
       >
         <Image systemName={props.icon} font="title3" foregroundStyle={fg} frame={{ width: 28 }} />
         {props.collapsed ? null : (
@@ -146,53 +150,62 @@ function App() {
     // Mac 侧栏自己画：原生 sidebarAdaptable 只能整列图标+文字，收不成只剩图标的轨道
     // dynamicTypeSize 整体放大一级：桌面窗口离眼睛远，字号/图标小一号都嫌小
     return (
-      <HStack spacing={0} frame={{ maxWidth: Infinity, maxHeight: Infinity }} dynamicTypeSize="xxLarge">
-        <VStack
-          alignment="leading"
-          spacing={4}
-          padding={{ top: 14, horizontal: 12, bottom: 12 }}
-          frame={{ width: collapsed ? 68 : 200, maxHeight: Infinity }}
-          background={T.card}
-        >
-          {TABS.map((t, i) => (
-            <SideRow
-              key={i}
-              icon={t.icon}
-              title={t.title}
-              selected={sel.value === i}
-              collapsed={collapsed}
-              onPick={() => sel.setValue(i)}
-            />
-          ))}
-          <Spacer />
-          <SidebarToggle
-            collapsed={collapsed}
-            onToggle={() => {
-              const next = !collapsed
-              setCollapsed(next)
-              try {
-                Storage.set(SIDEBAR_KEY, next)
-              } catch {}
-              markSetting(SIDEBAR_KEY)
-            }}
-          />
-        </VStack>
-        <Rectangle fill={T.border} frame={{ width: 0.6, maxHeight: Infinity }} />
-        <TabView
-          selection={sel}
-          preferredColorScheme={forced}
-          tint={T.accent}
-          frame={{ maxWidth: Infinity, maxHeight: Infinity }}
-        >
-          {TABS.map((t, i) => (
-            <Tab key={i} title={t.title} systemImage={t.icon} value={i}>
-              <NavigationStack safeAreaInset={{ bottom: { content: <MiniPlayer active={sel.value === i} /> } }}>
-                {t.render(dismiss)}
-              </NavigationStack>
-            </Tab>
-          ))}
-        </TabView>
-      </HStack>
+      <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} dynamicTypeSize="xxLarge">
+        <AmbientBackdrop />
+        <HStack spacing={0} frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+          <VStack padding={{ leading: 10, top: 10, bottom: 10, trailing: 4 }} frame={{ maxHeight: Infinity }}>
+            <VStack
+              alignment="leading"
+              spacing={4}
+              padding={{ top: 14, horizontal: 10, bottom: 12 }}
+              frame={{ width: collapsed ? 64 : 196, maxHeight: Infinity }}
+              glassEffect={glass(22)}
+              background={T.glassTint}
+              overlay={glassRim(22, T, 0.85)}
+              clipShape={shape(22)}
+              shadow={GLASS_SHADOW}
+              animation={{ animation: Animation.spring({ duration: 0.36, bounce: 0.12 }), value: collapsed ? 1 : 0 }}
+            >
+              {TABS.map((t, i) => (
+                <SideRow
+                  key={i}
+                  icon={t.icon}
+                  title={t.title}
+                  selected={sel.value === i}
+                  collapsed={collapsed}
+                  onPick={() => sel.setValue(i)}
+                />
+              ))}
+              <Spacer />
+              <SidebarToggle
+                collapsed={collapsed}
+                onToggle={() => {
+                  const next = !collapsed
+                  setCollapsed(next)
+                  try {
+                    Storage.set(SIDEBAR_KEY, next)
+                  } catch {}
+                  markSetting(SIDEBAR_KEY)
+                }}
+              />
+            </VStack>
+          </VStack>
+          <TabView
+            selection={sel}
+            preferredColorScheme={forced}
+            tint={T.accent}
+            frame={{ maxWidth: Infinity, maxHeight: Infinity }}
+          >
+            {TABS.map((t, i) => (
+              <Tab key={i} title={t.title} systemImage={t.icon} value={i}>
+                <NavigationStack safeAreaInset={{ bottom: { content: <MiniPlayer active={sel.value === i} /> } }}>
+                  {t.render(dismiss)}
+                </NavigationStack>
+              </Tab>
+            ))}
+          </TabView>
+        </HStack>
+      </ZStack>
     )
   }
 

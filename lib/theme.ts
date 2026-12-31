@@ -24,6 +24,12 @@ export type Palette = {
   /** 浮层/玻璃控件底：弹层、胶囊按钮、圆形返回键都用它。 */
   veil: Color
   chrome: Color
+  /** Liquid Glass 半透明染色底，不遮盖折射。 */
+  glassTint: Color
+  /** 玻璃顶部高光边缘。 */
+  glassEdge: Color
+  /** 顶部柔光氛围晕染，给玻璃提供折射色彩。 */
+  ambientGlow: Color
 }
 
 const DARK: Palette = {
@@ -46,6 +52,9 @@ const DARK: Palette = {
   glassBg: "rgba(255, 255, 255, 0.06)",
   veil: "rgba(44, 36, 46, 0.74)",
   chrome: "rgba(22, 15, 20, 0.80)",
+  glassTint: "rgba(255, 255, 255, 0.085)",
+  glassEdge: "rgba(255, 255, 255, 0.26)",
+  ambientGlow: "rgba(251, 114, 153, 0.22)",
 }
 
 const LIGHT: Palette = {
@@ -68,6 +77,9 @@ const LIGHT: Palette = {
   glassBg: "rgba(255, 255, 255, 0.74)",
   veil: "rgba(255, 255, 255, 0.82)",
   chrome: "rgba(255, 255, 255, 0.88)",
+  glassTint: "rgba(255, 255, 255, 0.56)",
+  glassEdge: "rgba(255, 255, 255, 0.88)",
+  ambientGlow: "rgba(251, 114, 153, 0.14)",
 }
 
 /* ======================= 外观：模式 + 色调 ======================= */
@@ -247,6 +259,11 @@ function tinted(base: Palette, p: AccentPreset): Palette {
     cardLo: dark ? hsl(p.hue, Math.min(0.17, sat * 0.24), 0.065) : hsl(p.hue, Math.min(0.10, sat * 0.15), 0.965),
     veil: dark ? hsl(p.hue, 0.10, 0.16, 0.74) : base.veil,
     chrome: dark ? hsl(p.hue, 0.12, 0.085, 0.80) : base.chrome,
+    glassTint: dark
+      ? hsl(p.hue, Math.min(0.18, sat * 0.25), 0.22, 0.22)
+      : hsl(p.hue, Math.min(0.15, sat * 0.2), 0.99, 0.62),
+    glassEdge: dark ? hsl(p.hue, Math.min(0.30, sat * 0.35), 0.86, 0.28) : "rgba(255, 255, 255, 0.90)",
+    ambientGlow: hsl(p.hue, sat, dark ? 0.56 : 0.62, dark ? 0.22 : 0.14),
   }
 }
 
@@ -283,6 +300,10 @@ export function shape(radius = 16) {
  * 圆形要传 radius = 圆径/2。 */
 export function glass(radius = 20) {
   return shape(radius)
+}
+
+export function glassCapsule() {
+  return "capsule" as any
 }
 
 export function glassCircle() {

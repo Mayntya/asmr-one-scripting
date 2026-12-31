@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0",
+  "version": "2.6.1",
   "date": "2026-12-31",
-  "notes": "发现页三频道重构与设置页视觉精修（消除全站圆角描边毛刺）；详情页智能音频版本切换与全目录/图文预览；网络四网关竞速容灾、本地缓存秒开与测速切换页；全新收听口味报告（听觉画像、可交互 24h 节律、DonutChart 环图与一键分享长图）",
+  "notes": "全站升级 Apple HIG Liquid Glass 设计语言与弹簧物理动效：滑动玻璃分段切换条、悬浮液态玻璃 Mac 侧栏、通透玻璃搜索栏/胶囊/路径栏/MiniPlayer、顶部柔光氛围底景与页面交叉缩放过渡",
   "download": "https://github.com/Mayntya/asmr-one-scripting/releases/latest/download/ASMR-One.scripting"
 }

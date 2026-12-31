@@ -17,7 +17,7 @@ import { apiHostLabel, authUser, onAuthChange, onHostChange } from "../lib/api"
 import { fmtBytes, offlineBytes, offlineList, subscribeOffline } from "../lib/downloads"
 import { fmtHM, totals } from "../lib/stats"
 import { shape, themeMode, usePalette } from "../lib/theme"
-import { GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 import { StatsPage } from "./StatsPage"
 import { StoragePage } from "./StoragePage"
 import { LoginPage } from "./LoginPage"
@@ -111,7 +111,7 @@ export function ProfilePage({ onClose }: { onClose: () => void }) {
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }} background={T.bg}>
-      <Rectangle fill={T.bg} ignoresSafeArea />
+      <AmbientBackdrop />
       <ScrollView navigationBarVisibility="hidden">
         <SettingsColumn padBottom={150}>
           <PageHeader

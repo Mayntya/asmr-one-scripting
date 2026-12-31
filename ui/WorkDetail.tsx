@@ -1,4 +1,5 @@
 import {
+  GlassEffectContainer,
   HStack,
   Image,
   LazyVStack,
@@ -46,7 +47,7 @@ import {
   nodesAtPath,
   pickDefaultVersion,
 } from "../lib/tracktree"
-import { glass, rjCode, shape, usePalette } from "../lib/theme"
+import { glass, glassCapsule, rjCode, shape, usePalette } from "../lib/theme"
 import { tagTone } from "../lib/palette"
 import { TagLink } from "./TagChip"
 import { TagPage } from "./TagPage"
@@ -55,7 +56,7 @@ import { PlayerPage } from "./PlayerView"
 import { ShareCardSheet } from "./ShareCardSheet"
 import { DownloadSheet } from "./DownloadSheet"
 import { TrackBadge } from "./TrackBadge"
-import { ConfirmLayer, ListCard, ListRow, ringStroke } from "./parts"
+import { AmbientBackdrop, ConfirmLayer, GLASS_SHADOW, ListCard, ListRow, glassRim, ringStroke } from "./parts"
 import { WikiCard } from "./WikiCard"
 import { ImagePreviewSheet, TextPreviewSheet } from "./FilePreviewSheet"
 
@@ -89,55 +90,54 @@ function PathBar({
   const atRoot = segments.length === 0
   return (
     <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
-      <ScrollView axes="horizontal" frame={{ maxWidth: Infinity, height: isMac ? 38 : 34 }}>
-        <HStack
-          spacing={4}
-          padding={{ horizontal: 6, vertical: 3 }}
-          background={T.card}
-          overlay={ringStroke("capsule", T.border, 0.75)}
-          clipShape="capsule"
-          alignment="center"
-        >
-          <HStack
-            spacing={4}
-            padding={{ horizontal: atRoot ? 9 : 7, vertical: 4 }}
-            background={atRoot ? T.accentSoft : undefined}
-            clipShape="capsule"
-            alignment="center"
-            contentShape="rect"
-            onTapGesture={() => onNavigate([])}
-          >
-            <Image systemName="folder.fill" font="caption2" foregroundStyle={T.accentText} />
-            <Text
-              font="caption2"
-              fontWeight={atRoot ? "semibold" : "medium"}
-              foregroundStyle={atRoot ? T.accentText : T.sub}
+      <ScrollView axes="horizontal" frame={{ height: isMac ? 38 : 34 }}>
+        <GlassEffectContainer spacing={6}>
+          <HStack spacing={6} alignment="center">
+            <HStack
+              spacing={4}
+              padding={{ horizontal: atRoot ? 10 : 9, vertical: 5 }}
+              glassEffect={glassCapsule()}
+              background={atRoot ? T.accent : T.glassTint}
+              overlay={atRoot ? ringStroke("capsule", "rgba(255,255,255,0.3)", 0.8) : glassRim("capsule", T, 0.75)}
+              clipShape="capsule"
+              alignment="center"
+              contentShape="capsule"
+              onTapGesture={() => onNavigate([])}
             >
-              ROOT
-            </Text>
+              <Image systemName="folder.fill" font="caption2" foregroundStyle={atRoot ? T.onAccent : T.accentText} />
+              <Text
+                font="caption2"
+                fontWeight={atRoot ? "semibold" : "medium"}
+                foregroundStyle={atRoot ? T.onAccent : T.sub}
+              >
+                ROOT
+              </Text>
+            </HStack>
+            {segments.map((seg, i) => {
+              const last = i === segments.length - 1
+              return (
+                <HStack key={`${i}-${seg}`} spacing={4} alignment="center">
+                  <Image systemName="chevron.right" font="caption2" foregroundStyle={T.faint} />
+                  <Text
+                    font="caption2"
+                    fontWeight={last ? "semibold" : "medium"}
+                    foregroundStyle={last ? T.onAccent : T.sub}
+                    padding={{ horizontal: 10, vertical: 5 }}
+                    glassEffect={glassCapsule()}
+                    background={last ? T.accent : T.glassTint}
+                    overlay={last ? ringStroke("capsule", "rgba(255,255,255,0.3)", 0.8) : glassRim("capsule", T, 0.75)}
+                    clipShape="capsule"
+                    lineLimit={1}
+                    contentShape="capsule"
+                    onTapGesture={() => onNavigate(segments.slice(0, i + 1))}
+                  >
+                    {seg}
+                  </Text>
+                </HStack>
+              )
+            })}
           </HStack>
-          {segments.map((seg, i) => {
-            const last = i === segments.length - 1
-            return (
-              <HStack key={`${i}-${seg}`} spacing={4} alignment="center">
-                <Image systemName="chevron.right" font="caption2" foregroundStyle={T.faint} />
-                <Text
-                  font="caption2"
-                  fontWeight={last ? "semibold" : "medium"}
-                  foregroundStyle={last ? T.accentText : T.sub}
-                  padding={{ horizontal: last ? 9 : 6, vertical: 4 }}
-                  background={last ? T.accentSoft : undefined}
-                  clipShape="capsule"
-                  lineLimit={1}
-                  contentShape="rect"
-                  onTapGesture={() => onNavigate(segments.slice(0, i + 1))}
-                >
-                  {seg}
-                </Text>
-              </HStack>
-            )
-          })}
-        </HStack>
+        </GlassEffectContainer>
       </ScrollView>
       {trailing ?? null}
     </HStack>
@@ -513,7 +513,7 @@ export function WorkDetail({ work }: { work: Work }) {
       <ScrollView
         navigationTitle=""
         navigationBarTitleDisplayMode="inline"
-        background={<Rectangle fill={T.bg} ignoresSafeArea />}
+        background={<AmbientBackdrop />}
       >
         <VStack spacing={20} padding={{ horizontal: 16, top: 10, bottom: 160 }} frame={{ maxWidth: Infinity }}>
           {isMac ? (
@@ -578,28 +578,41 @@ export function WorkDetail({ work }: { work: Work }) {
                 播放全部
               </Text>
             </HStack>
-            <ZStack
-              frame={{ width: 52, height: 52 }}
-              mask={<Rectangle fill="#FFFFFF" clipShape={shape(26)} />}
-              contentShape="circle"
-              onTapGesture={() => setFav(library.toggleFavorite(work))}
-            >
-              <Rectangle fill={T.veil} frame={{ width: 52, height: 52 }} clipShape={shape(26)} />
-              <Image
-                systemName={fav ? "heart.fill" : "heart"}
-                font="body"
-                foregroundStyle={fav ? T.accent : T.text}
-              />
-            </ZStack>
-            <ZStack
-              frame={{ width: 52, height: 52 }}
-              mask={<Rectangle fill="#FFFFFF" clipShape={shape(26)} />}
-              contentShape="circle"
-              onTapGesture={() => present({ element: <ShareCardSheet work={work} /> })}
-            >
-              <Rectangle fill={T.veil} frame={{ width: 52, height: 52 }} clipShape={shape(26)} />
-              <Image systemName="square.and.arrow.up" font="body" foregroundStyle={T.text} />
-            </ZStack>
+            <GlassEffectContainer spacing={10}>
+              <HStack spacing={10} alignment="center">
+                <ZStack
+                  frame={{ width: 52, height: 52 }}
+                  glassEffect={glass(26)}
+                  background={T.glassTint}
+                  overlay={glassRim("circle", T, 0.85)}
+                  mask={<Rectangle fill="#FFFFFF" clipShape={shape(26)} />}
+                  clipShape="circle"
+                  shadow={GLASS_SHADOW}
+                  contentShape="circle"
+                  onTapGesture={() => setFav(library.toggleFavorite(work))}
+                  animation={{ animation: Animation.bouncy({ duration: 0.3 }), value: fav ? 1 : 0 }}
+                >
+                  <Image
+                    systemName={fav ? "heart.fill" : "heart"}
+                    font="body"
+                    foregroundStyle={fav ? T.accent : T.text}
+                  />
+                </ZStack>
+                <ZStack
+                  frame={{ width: 52, height: 52 }}
+                  glassEffect={glass(26)}
+                  background={T.glassTint}
+                  overlay={glassRim("circle", T, 0.85)}
+                  mask={<Rectangle fill="#FFFFFF" clipShape={shape(26)} />}
+                  clipShape="circle"
+                  shadow={GLASS_SHADOW}
+                  contentShape="circle"
+                  onTapGesture={() => present({ element: <ShareCardSheet work={work} /> })}
+                >
+                  <Image systemName="square.and.arrow.up" font="body" foregroundStyle={T.text} />
+                </ZStack>
+              </HStack>
+            </GlassEffectContainer>
           </HStack>
 
           <VStack
@@ -608,6 +621,7 @@ export function WorkDetail({ work }: { work: Work }) {
             padding={16}
             glassEffect={glass(18)}
             background={T.glassBg}
+            overlay={glassRim(18, T, 0.85)}
             clipShape={shape(18)}
             frame={{ maxWidth: Infinity }}
           >
@@ -725,70 +739,77 @@ export function WorkDetail({ work }: { work: Work }) {
           {!loading && error == null && showSwitcher ? (
             <VStack spacing={8} frame={{ maxWidth: Infinity }}>
               <ScrollView axes="horizontal" frame={{ height: isMac ? 42 : 36 }}>
-                <HStack spacing={8}>
-                  {versions.length > 1
-                    ? versions.map((v, i) => {
-                        const on = i === safeVersionIdx
-                        const hasOff = v.tracks.some((t) => offKeys.has(t.key))
-                        const mentionsFmt = v.label.toUpperCase().includes(v.format)
-                        const suffix = mentionsFmt ? `${v.tracks.length}轨` : `${v.format} · ${v.tracks.length}轨`
-                        return (
-                          <HStack
-                            key={v.id}
-                            spacing={5}
-                            padding={{ horizontal: 12, vertical: isMac ? 7 : 6 }}
-                            background={on ? T.accent : T.card}
-                            overlay={on ? undefined : ringStroke("capsule", T.border, 0.75)}
-                            clipShape="capsule"
-                            alignment="center"
-                            contentShape="rect"
-                            onTapGesture={() => setVersionIdx(i)}
-                          >
-                            {hasOff ? (
-                              <Image
-                                systemName="checkmark.circle.fill"
-                                font="caption2"
-                                foregroundStyle={on ? T.onAccent : T.accentText}
-                              />
-                            ) : null}
-                            <Text
-                              font="caption"
-                              fontWeight={on ? "semibold" : "medium"}
-                              foregroundStyle={on ? T.onAccent : T.text}
-                              lineLimit={1}
-                            >
-                              {v.label}
-                            </Text>
-                            <Text
-                              font="caption2"
-                              foregroundStyle={on ? "rgba(255,255,255,0.82)" : T.faint}
-                              lineLimit={1}
-                            >
-                              {suffix}
-                            </Text>
-                          </HStack>
-                        )
-                      })
-                    : null}
+                <GlassEffectContainer spacing={8}>
                   <HStack
-                    spacing={5}
-                    padding={{ horizontal: 12, vertical: isMac ? 7 : 6 }}
-                    background={T.rowBg}
-                    overlay={ringStroke("capsule", T.border, 0.75)}
-                    clipShape="capsule"
-                    alignment="center"
-                    contentShape="rect"
-                    onTapGesture={() => {
-                      setBrowsePath([])
-                      setMode("files")
-                    }}
+                    spacing={8}
+                    animation={{ animation: Animation.spring({ duration: 0.32, bounce: 0.14 }), value: safeVersionIdx }}
                   >
-                    <Image systemName="folder" font="caption2" foregroundStyle={T.sub} />
-                    <Text font="caption" fontWeight="medium" foregroundStyle={T.sub} lineLimit={1}>
-                      全部文件
-                    </Text>
+                    {versions.length > 1
+                      ? versions.map((v, i) => {
+                          const on = i === safeVersionIdx
+                          const hasOff = v.tracks.some((t) => offKeys.has(t.key))
+                          const mentionsFmt = v.label.toUpperCase().includes(v.format)
+                          const suffix = mentionsFmt ? `${v.tracks.length}轨` : `${v.format} · ${v.tracks.length}轨`
+                          return (
+                            <HStack
+                              key={v.id}
+                              spacing={5}
+                              padding={{ horizontal: 12, vertical: isMac ? 7 : 6 }}
+                              glassEffect={glassCapsule()}
+                              background={on ? T.accent : T.glassTint}
+                              overlay={on ? ringStroke("capsule", "rgba(255,255,255,0.32)", 0.8) : glassRim("capsule", T, 0.8)}
+                              clipShape="capsule"
+                              alignment="center"
+                              contentShape="capsule"
+                              onTapGesture={() => setVersionIdx(i)}
+                            >
+                              {hasOff ? (
+                                <Image
+                                  systemName="checkmark.circle.fill"
+                                  font="caption2"
+                                  foregroundStyle={on ? T.onAccent : T.accentText}
+                                />
+                              ) : null}
+                              <Text
+                                font="caption"
+                                fontWeight={on ? "semibold" : "medium"}
+                                foregroundStyle={on ? T.onAccent : T.text}
+                                lineLimit={1}
+                              >
+                                {v.label}
+                              </Text>
+                              <Text
+                                font="caption2"
+                                foregroundStyle={on ? "rgba(255,255,255,0.82)" : T.faint}
+                                lineLimit={1}
+                              >
+                                {suffix}
+                              </Text>
+                            </HStack>
+                          )
+                        })
+                      : null}
+                    <HStack
+                      spacing={5}
+                      padding={{ horizontal: 12, vertical: isMac ? 7 : 6 }}
+                      glassEffect={glassCapsule()}
+                      background={T.glassTint}
+                      overlay={glassRim("capsule", T, 0.8)}
+                      clipShape="capsule"
+                      alignment="center"
+                      contentShape="capsule"
+                      onTapGesture={() => {
+                        setBrowsePath([])
+                        setMode("files")
+                      }}
+                    >
+                      <Image systemName="folder" font="caption2" foregroundStyle={T.sub} />
+                      <Text font="caption" fontWeight="medium" foregroundStyle={T.sub} lineLimit={1}>
+                        全部文件
+                      </Text>
+                    </HStack>
                   </HStack>
-                </HStack>
+                </GlassEffectContainer>
               </ScrollView>
 
               {versions.length > 1 && activeVersion != null && activeVersion.path.length > 0 ? (
@@ -872,14 +893,29 @@ export function WorkDetail({ work }: { work: Work }) {
             ) : null
           })()}
 
+          <VStack
+            spacing={0}
+            frame={{ maxWidth: Infinity }}
+            animation={{ animation: Animation.smooth({ duration: 0.25 }), value: `${mode}:${versionIdx}:${browsePath.join("/")}` }}
+          >
           {mode === "version" ? (
-            <LazyVStack spacing={8} frame={{ maxWidth: Infinity }}>
+            <LazyVStack
+              key={`ver-${safeVersionIdx}`}
+              spacing={8}
+              frame={{ maxWidth: Infinity }}
+              transition={Transition.opacity()}
+            >
               {(activeVersion != null ? activeVersion.tracks : allAudio).map((track, idx) =>
                 renderAudioRow(track, idx)
               )}
             </LazyVStack>
           ) : (
-            <LazyVStack spacing={8} frame={{ maxWidth: Infinity }}>
+            <LazyVStack
+              key={`dir-${browsePath.join("/")}`}
+              spacing={8}
+              frame={{ maxWidth: Infinity }}
+              transition={Transition.opacity()}
+            >
               {browsePath.length > 0 ? (
                 <HStack
                   spacing={10}
@@ -909,6 +945,7 @@ export function WorkDetail({ work }: { work: Work }) {
               })()}
             </LazyVStack>
           )}
+          </VStack>
         </VStack>
       </ScrollView>
 

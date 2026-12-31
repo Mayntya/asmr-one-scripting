@@ -27,7 +27,7 @@ import {
   testDavConnection,
 } from "../lib/webdav"
 import type { DavConfig, DavSyncInfo } from "../lib/webdav"
-import { GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
 function Field({ icon, children, last }: { icon: string; children: any; last?: boolean }) {
   const T = usePalette()
@@ -125,7 +125,7 @@ export function WebdavPage({ padTop = 8 }: { padTop?: number } = {}) {
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
-      <ScrollView navigationBarVisibility="hidden" background={<Rectangle fill={T.bg} ignoresSafeArea />}>
+      <ScrollView navigationBarVisibility="hidden" background={<AmbientBackdrop />}>
         <SettingsColumn padTop={padTop} padBottom={60}>
           <PageHeader title="WebDAV 同步" back />
 

@@ -1,11 +1,11 @@
 import {
   Button,
   GeometryReader,
+  GlassEffectContainer,
   HStack,
   Image,
   LazyVGrid,
   ProgressView,
-  Rectangle,
   ScrollView,
   Spacer,
   Text,
@@ -20,7 +20,7 @@ import {
 import type { SortKey, Work } from "../lib/api"
 import { searchWorks } from "../lib/api"
 import { HOME_FRESH_MS, loadHomeCache, saveHomeCache } from "../lib/homecache"
-import { glass, shape, usePalette } from "../lib/theme"
+import { glassCapsule, shape, usePalette } from "../lib/theme"
 import { isMac } from "../lib/platform"
 import {
   CIRCLE_H,
@@ -37,7 +37,7 @@ import {
 } from "./HomeSections"
 import type { ThemeSet } from "./HomeSections"
 import { WorkRowBig } from "./WorkRowBig"
-import { EmptyState, SectionLabel, SegmentedBar, ringStroke } from "./parts"
+import { AmbientBackdrop, EmptyState, GLASS_SHADOW, GlassPill, SectionLabel, SegmentedBar, glassRim, ringStroke } from "./parts"
 import { UpdateBanner } from "./UpdateBanner"
 import { WikiShelf } from "./WikiPages"
 
@@ -233,30 +233,26 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
   const renderWorksFeed = () => (
     <VStack spacing={12} frame={{ maxWidth: Infinity }}>
       <HStack spacing={8} frame={{ maxWidth: Infinity }} alignment="center">
-        {ORDERS.map((o) => (
-          <Text
-            key={o.key}
-            font="subheadline"
-            fontWeight="semibold"
-            foregroundStyle={order === o.key ? T.onAccent : T.sub}
-            padding={{ horizontal: 14, vertical: 7 }}
-            background={order === o.key ? T.accent : T.card}
-            overlay={order === o.key ? undefined : ringStroke("capsule", T.border, 0.75)}
-            clipShape="capsule"
-            contentShape="rect"
-            onTapGesture={() => {
-              if (debounceRef.current != null) {
-                clearTimeout(debounceRef.current)
-                debounceRef.current = null
-              }
-              if (o.key === order) return
-              setOrder(o.key)
-              load(keyword, o.key, 1)
-            }}
-          >
-            {o.label}
-          </Text>
-        ))}
+        <GlassEffectContainer spacing={8}>
+          <HStack spacing={8}>
+            {ORDERS.map((o) => (
+              <GlassPill
+                key={o.key}
+                label={o.label}
+                active={order === o.key}
+                onTap={() => {
+                  if (debounceRef.current != null) {
+                    clearTimeout(debounceRef.current)
+                    debounceRef.current = null
+                  }
+                  if (o.key === order) return
+                  setOrder(o.key)
+                  load(keyword, o.key, 1)
+                }}
+              />
+            ))}
+          </HStack>
+        </GlassEffectContainer>
         <Spacer />
         <Text font="caption2" foregroundStyle={T.faint} lineLimit={1}>
           {keyword.length > 0 ? `“${keyword}” · ${total}` : `${total.toLocaleString()} 部`}
@@ -307,9 +303,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
           foregroundStyle={T.onAccent}
           padding={{ vertical: 12 }}
           frame={{ maxWidth: Infinity }}
+          glassEffect={glassCapsule()}
           background={T.accent}
-          clipShape={shape(16)}
-          contentShape="rect"
+          overlay={ringStroke("capsule", "rgba(255,255,255,0.3)", 0.8)}
+          clipShape="capsule"
+          shadow={{ color: T.accentSoft, radius: 10, y: 4 }}
+          contentShape="capsule"
           onTapGesture={() => load(keyword, order, page + 1)}
         >
           加载更多
@@ -325,7 +324,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
         const pageH = Math.max(240, proxy.size.height)
         return (
     <ZStack frame={{ width: pageW, height: pageH }} background={T.bg}>
-      <Rectangle fill={T.bg} ignoresSafeArea />
+      <AmbientBackdrop />
       <ScrollView
         navigationBarVisibility="hidden"
         refreshable={async () => {
@@ -355,11 +354,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
 
         <HStack
           spacing={8}
-          padding={{ horizontal: 12, vertical: 10 }}
-          glassEffect={glass(16)}
-          background={T.card}
-          overlay={ringStroke(16, T.border, 0.75)}
-          clipShape={shape(16)}
+          padding={{ horizontal: 14, vertical: 10 }}
+          glassEffect={glassCapsule()}
+          background={T.glassTint}
+          overlay={glassRim("capsule", T, 0.85)}
+          clipShape="capsule"
+          shadow={GLASS_SHADOW}
           frame={{ maxWidth: Infinity }}
         >
           <Image systemName="magnifyingglass" font="subheadline" foregroundStyle={T.sub} />
@@ -417,8 +417,18 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
               </HStack>
             ) : null}
 
+            <VStack
+              spacing={20}
+              frame={{ maxWidth: Infinity }}
+              animation={{ animation: Animation.smooth({ duration: 0.28 }), value: channel }}
+            >
             {channel === "featured" ? (
-              <VStack spacing={24} frame={{ maxWidth: Infinity }}>
+              <VStack
+                key="ch-featured"
+                spacing={24}
+                frame={{ maxWidth: Infinity }}
+                transition={Transition.opacity().combined(Transition.scale(0.985))}
+              >
                 {themes.length > 0 ? <ThemeRail sets={themes} maxWidth={pageW - 32} /> : null}
 
                 {hot.length > 0
@@ -434,44 +444,36 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
                         佳作精选
                       </Text>
                       <Spacer />
-                      <HStack
-                        spacing={2}
-                        padding={2}
-                        background={T.card}
-                        overlay={ringStroke("capsule", T.border, 0.75)}
-                        clipShape="capsule"
-                      >
-                        {([
-                          { key: "weekly" as const, label: "新作速递" },
-                          { key: "best" as const, label: "高分口碑" },
-                        ]).map((m) => {
-                          const on = pickMode === m.key
-                          return (
-                            <Text
-                              key={m.key}
-                              font="caption2"
-                              fontWeight="semibold"
-                              foregroundStyle={on ? T.onAccent : T.sub}
-                              padding={{ horizontal: 10, vertical: 5 }}
-                              background={on ? T.accent : undefined}
-                              clipShape="capsule"
-                              contentShape="rect"
-                              onTapGesture={() => setPickMode(m.key)}
-                            >
-                              {m.label}
-                            </Text>
-                          )
-                        })}
-                      </HStack>
+                      <VStack frame={{ width: isMac ? 186 : 162 }}>
+                        <SegmentedBar
+                          compact
+                          items={[
+                            { key: "weekly", label: "新作速递" },
+                            { key: "best", label: "高分口碑" },
+                          ]}
+                          value={pickMode}
+                          onChange={(k) => setPickMode(k as "weekly" | "best")}
+                        />
+                      </VStack>
                     </HStack>
                     {pickList.length > 0 ? (
-                      <ScrollView axes="horizontal" frame={{ height: LANE_H }}>
-                        <HStack spacing={12}>
-                          {pickList.map((w) => (
-                            <LaneCard key={w.id} work={w} />
-                          ))}
-                        </HStack>
-                      </ScrollView>
+                      <VStack
+                        frame={{ maxWidth: Infinity }}
+                        animation={{ animation: Animation.smooth({ duration: 0.24 }), value: pickMode }}
+                      >
+                        <ScrollView
+                          key={pickMode}
+                          axes="horizontal"
+                          frame={{ height: LANE_H }}
+                          transition={Transition.opacity()}
+                        >
+                          <HStack spacing={12}>
+                            {pickList.map((w) => (
+                              <LaneCard key={w.id} work={w} />
+                            ))}
+                          </HStack>
+                        </ScrollView>
+                      </VStack>
                     ) : null}
                   </VStack>
                 ) : null}
@@ -481,7 +483,7 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
                   padding={{ horizontal: 16, vertical: 14 }}
                   frame={{ maxWidth: Infinity }}
                   background={T.card}
-                  overlay={ringStroke(16, T.border, 0.75)}
+                  overlay={glassRim(16, T, 0.8)}
                   clipShape={shape(16)}
                   alignment="center"
                   contentShape="rect"
@@ -509,7 +511,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
             ) : null}
 
             {channel === "browse" ? (
-              <VStack spacing={24} frame={{ maxWidth: Infinity }}>
+              <VStack
+                key="ch-browse"
+                spacing={24}
+                frame={{ maxWidth: Infinity }}
+                transition={Transition.opacity().combined(Transition.scale(0.985))}
+              >
                 {cvs.length > 0
                   ? row("热门 CV", "点进去看全部", CV_H, cvs.map((c) => <CvBubble key={c.name} name={c.name} count={c.count} />))
                   : null}
@@ -521,20 +528,12 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
                         精选标签
                       </Text>
                       <Spacer />
-                      <HStack
-                        spacing={4}
-                        padding={{ horizontal: 10, vertical: 5 }}
-                        background={T.card}
-                        overlay={ringStroke("capsule", T.border, 0.75)}
-                        clipShape="capsule"
-                        contentShape="rect"
-                        onTapGesture={() => setSeed((s) => s + 137)}
-                      >
-                        <Image systemName="arrow.clockwise" font="caption2" foregroundStyle={T.accentText} />
-                        <Text font="caption2" fontWeight="semibold" foregroundStyle={T.accentText}>
-                          换一批
-                        </Text>
-                      </HStack>
+                      <GlassPill
+                        icon="arrow.clockwise"
+                        label="换一批"
+                        compact
+                        onTap={() => setSeed((s) => s + 137)}
+                      />
                     </HStack>
                     <LazyVGrid columns={[{ size: { type: "adaptive", min: isMac ? 118 : 94 }, spacing: 8 }]} spacing={8}>
                       {tags.map((t) => (
@@ -559,7 +558,17 @@ export function DiscoverPage({ onClose }: { onClose: () => void }) {
               </VStack>
             ) : null}
 
-            {channel === "all" ? renderWorksFeed() : null}
+            {channel === "all" ? (
+              <VStack
+                key="ch-all"
+                spacing={0}
+                frame={{ maxWidth: Infinity }}
+                transition={Transition.opacity().combined(Transition.scale(0.985))}
+              >
+                {renderWorksFeed()}
+              </VStack>
+            ) : null}
+            </VStack>
           </VStack>
         )}
         </VStack>

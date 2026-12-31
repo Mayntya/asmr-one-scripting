@@ -23,7 +23,7 @@ import {
 } from "../lib/api"
 import type { HostProbeResult } from "../lib/api"
 import { shape, usePalette } from "../lib/theme"
-import { GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, GroupLabel, ListCard, ListRow, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
 export function GatewayPage({ padTop = 8 }: { padTop?: number } = {}) {
   const T = usePalette()
@@ -89,7 +89,7 @@ export function GatewayPage({ padTop = 8 }: { padTop?: number } = {}) {
 
   return (
     <ZStack frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
-      <ScrollView navigationBarVisibility="hidden" background={<Rectangle fill={T.bg} ignoresSafeArea />}>
+      <ScrollView navigationBarVisibility="hidden" background={<AmbientBackdrop />}>
         <SettingsColumn padTop={padTop} padBottom={60}>
           <PageHeader title="线路网关" back />
 

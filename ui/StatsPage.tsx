@@ -39,6 +39,7 @@ import { library } from "../lib/store"
 import { present } from "../lib/platform"
 import { glass, shape, usePalette } from "../lib/theme"
 import {
+  AmbientBackdrop,
   EmptyState,
   GroupLabel,
   LIFT,
@@ -46,6 +47,7 @@ import {
   PageHeader,
   SegmentedBar,
   SettingsColumn,
+  glassRim,
   ringStroke,
 } from "./parts"
 import { StatsShareSheet } from "./StatsShareSheet"
@@ -164,7 +166,12 @@ function HourBars({
   const T = usePalette()
   const max = Math.max(1, ...hours)
   return (
-    <HStack alignment="bottom" spacing={2} frame={{ maxWidth: Infinity, height: BAR_H + 10 }}>
+    <HStack
+      alignment="bottom"
+      spacing={2}
+      frame={{ maxWidth: Infinity, height: BAR_H + 10 }}
+      animation={{ animation: Animation.spring({ duration: 0.32, bounce: 0.14 }), value: selectedHour ?? -1 }}
+    >
       {hours.map((s, h) => {
         const hh = Math.max(s > 0 ? 5 : 2, Math.round((s / max) * BAR_H))
         const color = s > 0 ? periodColor(periodOfHour(h), T.accent) : T.rowBgHi
@@ -275,18 +282,20 @@ export function StatsPage() {
       <ZStack
         frame={{ width: 36, height: 36 }}
         glassEffect={glass(18)}
+        background={T.glassTint}
+        overlay={glassRim("circle", T, 0.85)}
         mask={<Rectangle fill="#FFFFFF" clipShape={shape(18)} />}
+        clipShape="circle"
         shadow={LIFT}
         contentShape="circle"
         onTapGesture={() => present({ element: <StatsShareSheet /> })}
       >
-        <Rectangle fill={T.veil} frame={{ width: 36, height: 36 }} clipShape={shape(18)} />
         <Image systemName="square.and.arrow.up" font="callout" fontWeight="semibold" foregroundStyle={T.text} />
       </ZStack>
     ) : undefined
 
   return (
-    <ScrollView navigationBarVisibility="hidden" background={<Rectangle fill={T.bg} ignoresSafeArea />}>
+    <ScrollView navigationBarVisibility="hidden" background={<AmbientBackdrop />}>
       <SettingsColumn padBottom={60} spacing={12}>
         <PageHeader title="收听报告" back trailing={shareTrailing} />
 
@@ -305,7 +314,7 @@ export function StatsPage() {
                 startPoint: "topLeading",
                 endPoint: "bottomTrailing",
               }}
-              overlay={ringStroke(20, T.border, 0.75)}
+              overlay={glassRim(20, T, 0.85)}
               clipShape={shape(20)}
             >
               <HStack spacing={12} alignment="center" frame={{ maxWidth: Infinity }}>
@@ -403,7 +412,7 @@ export function StatsPage() {
               padding={16}
               frame={{ maxWidth: Infinity }}
               background={T.card}
-              overlay={ringStroke(18, T.border, 0.75)}
+              overlay={glassRim(18, T, 0.85)}
               clipShape={shape(18)}
             >
               <HStack spacing={8} alignment="center" frame={{ maxWidth: Infinity }}>
@@ -492,34 +501,24 @@ export function StatsPage() {
                     最常听
                   </Text>
                   <Spacer />
-                  <HStack spacing={6}>
-                    {(
-                      [
-                        { key: "loops" as PodiumTab, label: "单曲循环" },
-                        { key: "works" as PodiumTab, label: "作品时长" },
-                      ] as const
-                    ).map((item) => {
-                      const active = podiumTab === item.key
-                      return (
-                        <Text
-                          key={item.key}
-                          font="caption2"
-                          fontWeight="semibold"
-                          foregroundStyle={active ? T.onAccent : T.sub}
-                          padding={{ horizontal: 10, vertical: 5 }}
-                          background={active ? T.accent : T.card}
-                          overlay={active ? undefined : ringStroke("capsule", T.border, 0.6)}
-                          clipShape="capsule"
-                          contentShape="capsule"
-                          onTapGesture={() => setPodiumTab(item.key)}
-                        >
-                          {item.label}
-                        </Text>
-                      )
-                    })}
-                  </HStack>
+                  <VStack frame={{ width: 170 }}>
+                    <SegmentedBar
+                      compact
+                      items={[
+                        { key: "loops", label: "单曲循环" },
+                        { key: "works", label: "作品时长" },
+                      ]}
+                      value={podiumTab}
+                      onChange={(k) => setPodiumTab(k as PodiumTab)}
+                    />
+                  </VStack>
                 </HStack>
 
+                <VStack
+                  spacing={0}
+                  frame={{ maxWidth: Infinity }}
+                  animation={{ animation: Animation.smooth({ duration: 0.24 }), value: podiumTab }}
+                >
                 <ListCard>
                   {podiumTab === "loops"
                     ? loops.map((rec, i) => (
@@ -635,6 +634,7 @@ export function StatsPage() {
                         </VStack>
                       ))}
                 </ListCard>
+                </VStack>
               </>
             ) : null}
 
@@ -658,7 +658,7 @@ export function StatsPage() {
                   padding={14}
                   frame={{ maxWidth: Infinity }}
                   background={T.card}
-                  overlay={ringStroke(18, T.border, 0.75)}
+                  overlay={glassRim(18, T, 0.85)}
                   clipShape={shape(18)}
                 >
                   {slices.length > 0 ? (
@@ -717,9 +717,16 @@ export function StatsPage() {
                     </>
                   ) : null}
 
+                  <VStack
+                    spacing={0}
+                    frame={{ maxWidth: Infinity }}
+                    animation={{ animation: Animation.smooth({ duration: 0.26 }), value: tasteTab }}
+                  >
                   {tasteTab === "tag" ? (
                     tags.length > 0 ? (
                       <LazyVGrid
+                        key="taste-tag"
+                        transition={Transition.opacity()}
                         columns={[
                           { size: { type: "flexible" }, spacing: 8 },
                           { size: { type: "flexible" }, spacing: 8 },
@@ -767,7 +774,7 @@ export function StatsPage() {
                     )
                   ) : tasteTab === "cv" ? (
                     vas.length > 0 ? (
-                      <VStack spacing={0} frame={{ maxWidth: Infinity }}>
+                      <VStack key="taste-cv" spacing={0} frame={{ maxWidth: Infinity }} transition={Transition.opacity()}>
                         {vas.map((v, i) => {
                           const c = toneColors(cvTone(v.name), dark)
                           return (
@@ -813,7 +820,7 @@ export function StatsPage() {
                       </Text>
                     )
                   ) : circles.length > 0 ? (
-                    <VStack spacing={0} frame={{ maxWidth: Infinity }}>
+                    <VStack key="taste-circle" spacing={0} frame={{ maxWidth: Infinity }} transition={Transition.opacity()}>
                       {circles.map((item, i) => {
                         const c = toneColors(circleTone(item.name), dark)
                         return (
@@ -858,6 +865,7 @@ export function StatsPage() {
                       暂无社团数据
                     </Text>
                   )}
+                  </VStack>
                 </VStack>
               </>
             ) : null}

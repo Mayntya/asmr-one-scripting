@@ -15,7 +15,7 @@ import {
 } from "scripting"
 import { authUser, loginAccount, logoutAccount, onAuthChange } from "../lib/api"
 import { shape, usePalette } from "../lib/theme"
-import { GroupLabel, PageHeader, SettingsColumn, ringStroke } from "./parts"
+import { AmbientBackdrop, GroupLabel, PageHeader, SettingsColumn, ringStroke } from "./parts"
 
 function Row({ children }: { children: any }) {
   return (
@@ -58,7 +58,7 @@ export function LoginPage() {
   }
 
   return (
-    <ScrollView navigationBarVisibility="hidden" background={<Rectangle fill={T.bg} ignoresSafeArea />}>
+    <ScrollView navigationBarVisibility="hidden" background={<AmbientBackdrop />}>
       <SettingsColumn padBottom={60}>
         <PageHeader title="账号" back />
 

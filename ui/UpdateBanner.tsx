@@ -1,7 +1,7 @@
 import { HStack, Image, Text, VStack, useEffect, useState } from "scripting"
-import { shape, usePalette } from "../lib/theme"
+import { glass, shape, usePalette } from "../lib/theme"
 import { checkUpdate, openUpdate, skipVersion, subscribeUpdate, updateState } from "../lib/update"
-import { ringStroke } from "./parts"
+import { GLASS_SHADOW, glassRim } from "./parts"
 
 /** 订阅一次，状态一变就重绘。 */
 export function useUpdate() {
@@ -28,9 +28,11 @@ export function UpdateBanner() {
       padding={{ horizontal: 14, vertical: 11 }}
       frame={{ maxWidth: Infinity }}
       alignment="center"
-      background={T.card}
-      overlay={ringStroke(16, T.border, 0.75)}
-      clipShape={shape(16)}
+      glassEffect={glass(18)}
+      background={T.glassTint}
+      overlay={glassRim(18, T, 0.85)}
+      clipShape={shape(18)}
+      shadow={GLASS_SHADOW}
     >
       <Image systemName="arrow.down.circle.fill" font="title3" foregroundStyle={T.accent} />
       <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity, alignment: "leading" }}>

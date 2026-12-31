@@ -1,10 +1,24 @@
-import { Capsule, Circle, HStack, Image, Navigation, Rectangle, RoundedRectangle, Spacer, Text, VStack, ZStack } from "scripting"
-import type { Color } from "scripting"
+import {
+  Capsule,
+  Circle,
+  GeometryReader,
+  HStack,
+  Image,
+  Navigation,
+  Rectangle,
+  RoundedRectangle,
+  Spacer,
+  Text,
+  VStack,
+  ZStack,
+} from "scripting"
+import type { Color, ShapeStyle } from "scripting"
 import { isMac } from "../lib/platform"
-import { glass, shape, usePalette } from "../lib/theme"
+import { glass, glassCapsule, shape, usePalette } from "../lib/theme"
+import type { Palette } from "../lib/theme"
 
 /** 沿圆角 / 胶囊 / 圆形曲线描边的 overlay，替代直角 border，彻底消除圆角裁切毛刺。 */
-export function ringStroke(radius: number | "capsule" | "circle", color: Color, width = 1) {
+export function ringStroke(radius: number | "capsule" | "circle", color: ShapeStyle, width = 1) {
   const inset = width / 2
   const stroke = { shapeStyle: color, strokeStyle: { lineWidth: width } }
   if (radius === "circle") {
@@ -24,6 +38,94 @@ export function ringStroke(radius: number | "capsule" | "circle", color: Color, 
   )
 }
 
+/** 顶部受光的 Liquid Glass 高光边缘描边。 */
+export function glassRim(radius: number | "capsule" | "circle", T: Palette, width = 0.85) {
+  return ringStroke(
+    radius,
+    {
+      colors: [T.glassEdge, T.border, "rgba(255, 255, 255, 0.03)"],
+      startPoint: "top",
+      endPoint: "bottom",
+    },
+    width
+  )
+}
+
+/** 玻璃控件的通用投影。 */
+export const GLASS_SHADOW = { color: "rgba(0, 0, 0, 0.22)" as Color, radius: 16, y: 6 }
+
+/** 页面柔光底景：在顶部铺一层随主题色变化的克制渐变晕染，让液态玻璃有色彩可折射。 */
+export function AmbientBackdrop() {
+  const T = usePalette()
+  return (
+    <ZStack
+      frame={{ maxWidth: Infinity, maxHeight: Infinity }}
+      alignment="top"
+      allowsHitTesting={false}
+    >
+      <Rectangle fill={T.bg} ignoresSafeArea />
+      <Rectangle
+        fill={{
+          colors: [T.ambientGlow, "rgba(0, 0, 0, 0)"],
+          startPoint: "top",
+          endPoint: "bottom",
+        }}
+        frame={{ maxWidth: Infinity, height: 340 }}
+        ignoresSafeArea
+      />
+    </ZStack>
+  )
+}
+
+/** 交互式 Liquid Glass 胶囊按钮/标签。 */
+export function GlassPill({
+  label,
+  icon,
+  active = false,
+  compact = false,
+  onTap,
+}: {
+  label: string
+  icon?: string
+  active?: boolean
+  compact?: boolean
+  onTap: () => void
+}) {
+  const T = usePalette()
+  return (
+    <HStack
+      spacing={compact ? 4 : 5}
+      padding={{ horizontal: compact ? 10 : 14, vertical: compact ? 5 : 7 }}
+      glassEffect={glassCapsule()}
+      background={active ? T.accent : T.glassTint}
+      overlay={active ? ringStroke("capsule", "rgba(255, 255, 255, 0.32)", 0.8) : glassRim("capsule", T, 0.8)}
+      clipShape="capsule"
+      shadow={active ? { color: T.accentSoft, radius: 8, y: 3 } : undefined}
+      alignment="center"
+      contentShape="capsule"
+      onTapGesture={onTap}
+      animation={{ animation: Animation.spring({ duration: 0.32, bounce: 0.14 }), value: active ? 1 : 0 }}
+    >
+      {icon != null ? (
+        <Image
+          systemName={icon}
+          font={compact ? "caption2" : "caption"}
+          fontWeight="semibold"
+          foregroundStyle={active ? T.onAccent : T.accentText}
+        />
+      ) : null}
+      <Text
+        font={compact ? "caption2" : "subheadline"}
+        fontWeight="semibold"
+        foregroundStyle={active ? T.onAccent : T.sub}
+        lineLimit={1}
+      >
+        {label}
+      </Text>
+    </HStack>
+  )
+}
+
 export function PageHeader({
   title,
   right,
@@ -40,7 +142,7 @@ export function PageHeader({
 }) {
   const T = usePalette()
   const dismiss = Navigation.useDismiss()
-  const sidePad = back === true || (right != null && right.length > 0) || trailing != null ? 56 : 0
+  const sidePad = back === true || (right != null && right.length > 0) || trailing != null ? 68 : 0
   return (
     <ZStack frame={{ maxWidth: Infinity, minHeight: 40 }}>
       <Text
@@ -57,22 +159,29 @@ export function PageHeader({
           <ZStack
             frame={{ width: 36, height: 36 }}
             glassEffect={glass(18)}
+            background={T.glassTint}
+            overlay={glassRim("circle", T, 0.85)}
             mask={<Rectangle fill="#FFFFFF" clipShape={shape(18)} />}
+            clipShape="circle"
             shadow={LIFT}
             contentShape="circle"
             onTapGesture={() => dismiss()}
           >
-            <Rectangle fill={T.veil} frame={{ width: 36, height: 36 }} clipShape={shape(18)} />
             <Image systemName="chevron.left" font="callout" fontWeight="semibold" foregroundStyle={T.text} />
           </ZStack>
         ) : null}
         <Spacer />
         {right != null ? (
           <Text
-            font="body"
+            font="subheadline"
             fontWeight="semibold"
             foregroundStyle={T.accentText}
-            contentShape="rect"
+            padding={{ horizontal: 13, vertical: 7 }}
+            glassEffect={glassCapsule()}
+            background={T.glassTint}
+            overlay={glassRim("capsule", T, 0.8)}
+            clipShape="capsule"
+            contentShape="capsule"
             onTapGesture={() => onRight?.()}
           >
             {right}
@@ -151,53 +260,85 @@ export function SettingsColumn({
   )
 }
 
-/** 分段切换条（发现页三频道等使用）。 */
+/** Liquid Glass 滑动分段切换条：单枚持久化玻璃胶囊随弹簧平滑滑移。 */
 export function SegmentedBar<T extends string>({
   items,
   value,
   onChange,
+  compact = false,
 }: {
   items: { key: T; label: string }[]
   value: T
   onChange: (key: T) => void
+  compact?: boolean
 }) {
   const T = usePalette()
+  const trackH = compact ? (isMac ? 32 : 30) : isMac ? 42 : 38
+  const pad = compact ? 3 : 4
+  const thumbH = trackH - pad * 2
+  const activeIdx = Math.max(
+    0,
+    items.findIndex((it) => it.key === value)
+  )
+
   return (
-    <HStack
-      spacing={4}
-      padding={3}
-      background={T.card}
-      overlay={ringStroke(14, T.border, 0.75)}
-      clipShape={shape(14)}
-      frame={{ maxWidth: Infinity }}
+    <VStack
+      spacing={0}
+      frame={{ maxWidth: Infinity, height: trackH }}
+      glassEffect={glassCapsule()}
+      background={T.glassTint}
+      overlay={glassRim("capsule", T, 0.85)}
+      clipShape="capsule"
+      shadow={compact ? undefined : GLASS_SHADOW}
     >
-      {items.map((it) => {
-        const active = it.key === value
-        return (
-          <HStack
-            key={it.key}
-            spacing={0}
-            padding={{ vertical: isMac ? 8 : 7 }}
-            frame={{ maxWidth: Infinity }}
-            background={active ? T.accent : undefined}
-            clipShape={shape(11)}
-            contentShape="rect"
-            onTapGesture={() => {
-              if (!active) onChange(it.key)
-            }}
-          >
-            <Text
-              font="subheadline"
-              fontWeight={active ? "semibold" : "medium"}
-              foregroundStyle={active ? T.onAccent : T.sub}
-              lineLimit={1}
-            >
-              {it.label}
-            </Text>
-          </HStack>
-        )
-      })}
-    </HStack>
+      <GeometryReader>
+        {(proxy) => {
+          const innerW = Math.max(0, proxy.size.width - pad * 2)
+          const segW = items.length > 0 ? innerW / items.length : innerW
+          return (
+            <ZStack frame={{ width: proxy.size.width, height: trackH }} alignment="leading">
+              <ZStack
+                frame={{ width: Math.max(0, segW), height: thumbH }}
+                glassEffect={glassCapsule()}
+                background={T.accent}
+                overlay={ringStroke("capsule", "rgba(255, 255, 255, 0.32)", 0.8)}
+                clipShape="capsule"
+                shadow={{ color: T.accentSoft, radius: 10, y: 3 }}
+                offset={{ x: pad + activeIdx * segW, y: 0 }}
+                animation={{ animation: Animation.spring({ duration: 0.38, bounce: 0.16 }), value: activeIdx }}
+                allowsHitTesting={false}
+              />
+              <HStack spacing={0} padding={{ horizontal: pad }} frame={{ width: proxy.size.width, height: trackH }}>
+                {items.map((it) => {
+                  const active = it.key === value
+                  return (
+                    <HStack
+                      key={it.key}
+                      spacing={0}
+                      frame={{ width: Math.max(0, segW), height: thumbH }}
+                      contentShape="capsule"
+                      onTapGesture={() => {
+                        if (!active) onChange(it.key)
+                      }}
+                    >
+                      <Text
+                        font={compact ? "caption2" : "subheadline"}
+                        fontWeight={active ? "semibold" : "medium"}
+                        foregroundStyle={active ? T.onAccent : T.sub}
+                        lineLimit={1}
+                        animation={{ animation: Animation.smooth({ duration: 0.22 }), value: active ? 1 : 0 }}
+                      >
+                        {it.label}
+                      </Text>
+                    </HStack>
+                  )
+                })}
+              </HStack>
+            </ZStack>
+          )
+        }}
+      </GeometryReader>
+    </VStack>
   )
 }
 
@@ -224,8 +365,13 @@ export function ListCard({ children }: { children: any }) {
     <VStack
       spacing={0}
       background={T.card}
-      overlay={ringStroke(18, T.border, 0.75)}
+      overlay={glassRim(18, T, 0.8)}
       clipShape={shape(18)}
+      shadow={{
+        color: (T.scheme === "dark" ? "rgba(0,0,0,0.22)" : "rgba(18,16,24,0.06)") as Color,
+        radius: 14,
+        y: 4,
+      }}
       frame={{ maxWidth: Infinity }}
     >
       {children}
@@ -390,10 +536,12 @@ export function ConfirmLayer({
   const pill = (label: string, color: Color, fn: () => void) => (
     <HStack
       frame={{ maxWidth: Infinity, minHeight: 50 }}
-      contentShape="rect"
+      contentShape="capsule"
       onTapGesture={fn}
+      glassEffect={glassCapsule()}
       background={veil}
-      clipShape={shape(25)}
+      overlay={glassRim("capsule", T, 0.85)}
+      clipShape="capsule"
       shadow={lift}
     >
       <Text font="body" fontWeight="semibold" foregroundStyle={color}>
@@ -415,7 +563,9 @@ export function ConfirmLayer({
           spacing={7}
           padding={{ horizontal: 22, vertical: 20 }}
           frame={{ maxWidth: Infinity }}
+          glassEffect={glass(28)}
           background={veil}
+          overlay={glassRim(28, T, 0.85)}
           clipShape={shape(28)}
           shadow={lift}
         >
